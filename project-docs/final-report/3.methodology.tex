@@ -6,7 +6,7 @@
 % it was measured on (CLAUDE.md, "Ground rules").
 
 \paragraph{Baseline.} All numbers are relative to the unmodified upstream
-commit, tagged \texttt{baseline-v0} (\#2). Every change is a switch: a
+commit, tagged \texttt{baseline-v0}. Every change is a switch: a
 \texttt{Parameters.scala} flag and a SystemVerilog define for hardware, a
 compile flag for kernels. With every switch off, the design behaves exactly
 like the baseline.
@@ -19,7 +19,7 @@ like the baseline.
     F2; the \texttt{npusim} instruction-set simulator gives instruction
     counts and correctness only.
   \item \textbf{Hardware:} added LUTs, FFs, DSPs, BRAM and URAM, power, and
-    worst negative slack (WNS) at the 50~MHz target clock (\#6), from
+    worst negative slack (WNS) at the 50~MHz target clock, from
     out-of-context synthesis and implementation on the VU47P.
   \item \textbf{Deployment:} the configuration builds, meets timing, and
     runs MobileNet correctly on F2.
@@ -32,18 +32,19 @@ measured from a recorded commit with the same model, input and clock.
   \caption{Evaluated configurations.}
   \label{tab:configs}
   \small
-  \begin{tabular}{@{}lll@{}}
+  % Issues: B #2-#6, 1 #8, 2 #9, 3 #10, 4 #11, 5 #12, All #17.
+  \begin{tabular}{@{}ll@{}}
     \toprule
-    Name & Changes & Issue \\
+    Name & Changes \\
     \midrule
-    B    & none (baseline-v0)                    & \#2--\#6 \\
-    1    & INT8 dot-product instruction           & \#8 \\
-    2    & fused requantization instruction       & \#9 \\
-    1+2  & both instructions                      & \#8, \#9 \\
-    3    & depthwise-convolution path             & \#10 \\
-    4    & DMA tiling and double buffering        & \#11 \\
-    5    & per-layer vector or matrix engine      & \#12 \\
-    All  & every change that helped               & \#17 \\
+    B    & none (baseline-v0) \\
+    1    & INT8 dot-product instruction \\
+    2    & fused requantization instruction \\
+    1+2  & both instructions \\
+    3    & depthwise-convolution path \\
+    4    & DMA tiling and double buffering \\
+    5    & per-layer vector or matrix engine \\
+    All  & every change that helped \\
     \bottomrule
   \end{tabular}
 \end{table}

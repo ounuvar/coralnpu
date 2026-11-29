@@ -11,9 +11,10 @@ matrix engine, with a TensorFlow Lite Micro~\cite{David:TFLM:2021}
 software stack. Because both the hardware and the kernels are open, a
 change can be made on either side and measured end to end.
 
-\TODO{The gap: where MobileNet time goes on the unmodified design (profile from
-\#5; conv and depthwise share, memory stalls from \#59), and why that
-motivates the five changes.}
+% Sources: the profile (#5) and the memory stall counters (#59).
+\TODO{The gap: where MobileNet time goes on the unmodified design (the
+conv and depthwise share, the memory stalls), and why that motivates the
+five changes.}
 
 \paragraph{Contributions.}
 \begin{itemize}
