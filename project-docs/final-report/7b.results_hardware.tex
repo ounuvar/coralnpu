@@ -6,23 +6,13 @@
 % They replace #6, #8, #9 and #12, which all had TB_SUPPORT on.
 
 Table~\ref{tab:area} gives each hardware configuration after place and
-route, out of context on the VU47P with a 20~ns (50~MHz) clock. Out of
-context, the core is measured without the F2 Shell or the SoC's
-peripherals, so the differences between rows are the ideas alone;
-Section~\ref{sec:results-f2} has the same configurations inside the Shell.
-Configuration~4 changes only software and is not listed; its hardware is
-B's.
-
-All rows are measured without \texttt{TB\_SUPPORT}, the vector unit's
-instruction trace for co-simulation, which upstream's FPGA builds turn on.
-It drives no logic the core runs, but with the matrix engine it adds a
-flip-flop copy of every matrix tile. Our earlier measurements had it on, so
-the numbers here replace them.
+route, out of context on the VU47P with a 20~ns (50~MHz) clock.
 
 \begin{table*}[t]
   \caption{Resources and timing at 50~MHz after place and route (VU47P,
     out of context, Vivado~2023.2.2). B gives totals; the other rows give
-    the change from B. Power is Vivado's vectorless estimate.}
+    the change from B, except WNS and WHS, which are absolute. Power is
+    Vivado's vectorless estimate.}
   \label{tab:area}
   \small
   % Source: #17 (commit 124d7a1b, TB_SUPPORT off). \TODO{comment link}.
@@ -30,10 +20,10 @@ the numbers here replace them.
     \toprule
     Config & LUT & FF & DSP & BRAM & URAM & WNS (ns) & WHS (ns) & Power (W) \\
     \midrule
-    B   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    1   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    2   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    1+2 & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    B   & 437,329 & 125,233 & 392 & 0 & 138 & +0.329 & +0.010 & 4.197 \\
+    1   & +860    & +24     & 0   & 0 & 0   & +0.132 & +0.010 & +0.009 \\
+    2   & +4,129  & +162    & $-$8 & 0 & 0  & +0.743 & +0.009 & +0.029 \\
+    1+2 & +5,792  & +463    & $-$8 & 0 & 0  & +0.901 & +0.010 & +0.024 \\
     3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     5   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
@@ -43,24 +33,24 @@ the numbers here replace them.
 
 \paragraph{The two instructions are cheap.} Ideas~1 and~2 reuse the
 existing multiply-accumulate units and add only the adders, shifts and
-muxes around them, about 1\% of the core's LUTs together and no DSPs or
-memory. \TODO{Confirm against the re-run.}
+muxes around them. Idea~1 adds 860 LUTs (0.2\%) and idea~2 adds 4,129
+(0.9\%); together they add 5,792 LUTs (1.3\%), fewer than 500
+flip-flops, and no DSPs or memory. Idea~2's 8 fewer DSPs come from Vivado
+mapping the multipliers differently, not from removed logic.
 
-\paragraph{The matrix engine is not.} It is by far the largest change: its
+\paragraph{The matrix engine is not.} It is by far the largest change as its
 processing elements add hundreds of DSPs, and its tiles live in URAM.
-\TODO{Numbers from the re-run, and how much of the earlier flip-flop
-increase was the trace copy.}
+\TODO{Numbers from the re-run}
 
 \paragraph{Timing.} Every configuration routes and meets timing at
-50~MHz. The worst setup path is in the scalar core's retirement buffer, the
-same in the baseline and the matrix configuration, not in the vector unit
-or the matrix engine. The MAC unit, where ideas~1 and~2 add logic, keeps
-at least 5~ns of the 20~ns period. \TODO{Confirm the paths and slacks on
-the re-run.}
+50~MHz. In every vector configuration the worst setup path is in the
+scalar core or the SoC's control logic (the interrupt register, the scalar
+load/store unit or the debug module), not in the vector unit, so the
+changes in WNS between rows reflect placement rather than the ideas'
+logic. \TODO{The worst path in 5, and the MAC unit's slack in 1 and 2.}
 
 \paragraph{Power.} The vectorless estimate is dominated by static power,
-about 3.3~W of a little over 4~W for every configuration, and the ideas
-change dynamic power by less than \TODO{} W.
-\TODO{Check the static and dynamic split on the re-run. Can we read a
+3.30~W of 4.20 to 4.23~W in the vector configurations, and ideas~1 and~2
+change dynamic power by at most 0.029~W. \TODO{5's power. Can we read a
 measured power on F2 (for example \texttt{fpga-describe-local-image
--M})? If not, say so.}
+-M})?}

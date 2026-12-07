@@ -5,12 +5,10 @@
 % software-only configurations reuse the AFI of the hardware they run on.
 % DCPs: c98b282f (B, 1, 2, 1+2; batch 2026-12-06), 9dab3297 (5, without TB_SUPPORT). PR #79.
 
-Every hardware configuration was built inside the F2 Shell from one commit
-of \texttt{main}, with the stall counters, and turned into an FPGA image
-(Table~\ref{tab:f2}). The builds include the Shell, the custom logic and
+Every hardware configuration was built inside the F2 Shell with the stall counters, 
+and turned into an FPGA image (Table~\ref{tab:f2}). The builds include the Shell, the custom logic and
 the SoC's peripherals, so their timing is the check that each configuration
-closes on the real device, not only out of context. Configurations~S
-and~4 change only software and run on B's image.
+closes on the real device. Configurations~S and~4 change only software and therefore run on B's image.
 
 \begin{table*}[t]
   \caption{F2 images and MobileNet on F2. Timing is the post-route summary
@@ -38,12 +36,12 @@ and~4 change only software and run on B's image.
 \end{table*}
 
 \paragraph{Timing in the Shell.} All four vector images meet timing at the
-50~MHz core clock with the Shell's 250~MHz clock, but with little margin:
-the worst setup slack is 15 to 82~ps. In every build the worst path is
+50~MHz core clock with the Shell's 250~MHz clock with the worst setup slack
+being between 15 and 82~ps. In every build the worst path is
 inside the HDK's DDR4 controller (its calibration and read-data logic, or
 its AXI clock converter), on the controller's own clock. It is not in the
-core or in our custom logic, so the slack says little about the ideas; it
-varies with placement from build to build. \TODO{Add 5 once its DCP is in.}
+core or in our custom logic, which indicates that the ideas are the ideas 
+are not what limits timing in the Shell. \TODO{Add 5 once its DCP is in.}
 
 \paragraph{Correctness and cycles.} \TODO{After the F2 session: each
 configuration's checksum, per-layer check and cycles; how F2 cycles
@@ -53,9 +51,3 @@ model); stall counts against Section~\ref{sec:results-sw}.}
 \paragraph{Idea 4 on F2.} \TODO{Configuration 4 against S on the same
 image: full-model cycles and external-wait cycles, the first measurement
 of tiling with the DMA engine and real memory latency.}
-
-\paragraph{Images built before the trace change.} The four vector images
-were built with \texttt{TB\_SUPPORT} on (Section~\ref{sec:fpga}), so they
-carry the vector unit's instruction trace, which nothing on the FPGA reads.
-It does not change what the core computes or how many cycles it takes, so
-we did not rebuild them; the matrix image is built without it.
