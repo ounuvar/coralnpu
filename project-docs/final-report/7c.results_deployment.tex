@@ -17,7 +17,7 @@ closes on the real device. Configurations~S and~4 change only software and there
     kernels.}
   \label{tab:f2}
   \small
-  % Source: #17. DCP results in PR #79; AFIs created 2026-12-07.
+  % Source: #17. DCP results in PR #79; AFIs created 2026-12-07 (5: afi-00f0d9cceb2f4366e).
   \begin{tabular}{@{}llrrlrrr@{}}
     \toprule
     Config & AFI (\texttt{agfi-}) & WNS (ns) & WHS (ns) & Correct & Cycles & vs B & Stall cycles \\
@@ -29,19 +29,21 @@ closes on the real device. Configurations~S and~4 change only software and there
     1+2 & \texttt{02aa1e4f6e784ab8e} & +0.023 & +0.010 & \tbd & \tbd & \tbd & \tbd \\
     3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     4   & as B                       &        &        & \tbd & \tbd & \tbd & \tbd \\
-    5   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    5   & \texttt{00e121aa18cda4109} & +0.002 & +0.010 & \tbd & \tbd & \tbd & \tbd \\
     All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     \bottomrule
   \end{tabular}
 \end{table*}
 
-\paragraph{Timing in the Shell.} All four vector images meet timing at the
-50~MHz core clock with the Shell's 250~MHz clock with the worst setup slack
-being between 15 and 82~ps. In every build the worst path is
+\paragraph{Timing in the Shell.} All five images meet timing at the
+50~MHz core clock with the Shell's 250~MHz clock, with the worst setup slack
+between 15 and 82~ps for the four vector images and 2~ps for the matrix
+image. In every vector build the worst path is
 inside the HDK's DDR4 controller (its calibration and read-data logic, or
 its AXI clock converter), on the controller's own clock. It is not in the
-core or in our custom logic, which indicates that the ideas are the ideas 
-are not what limits timing in the Shell. \TODO{Add 5 once its DCP is in.}
+core or in our custom logic, which indicates that the ideas
+are not what limits timing in the Shell. \TODO{Where the matrix image's
+worst path is (its report is on the build instance).}
 
 \paragraph{Correctness and cycles.} \TODO{After the F2 session: each
 configuration's checksum, per-layer check and cycles; how F2 cycles
