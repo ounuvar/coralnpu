@@ -14,22 +14,24 @@ closes on the real device. Configurations~S and~4 change only software and there
   \caption{F2 images and MobileNet on F2. Timing is the post-route summary
     of the HDK build (Vivado~2025.2); ``Correct'' means the five output
     scores match TFLite and all 28 layers are equal to TFLite's reference
-    kernels.}
+    kernels. Cycles and memory-stall cycles are for the whole model
+    (\texttt{Invoke}), with the share of cycles in brackets.}
   \label{tab:f2}
   \small
   % Source: #17. DCP results in PR #79; AFIs created 2026-12-07 (5: afi-00f0d9cceb2f4366e).
+  % F2 runs: #17 issuecomment-7498372778 (session 2026-12-07 22:27Z).
   \begin{tabular}{@{}llrrlrrr@{}}
     \toprule
-    Config & AFI (\texttt{agfi-}) & WNS (ns) & WHS (ns) & Correct & Cycles & vs B & Stall cycles \\
+    Config & AFI (\texttt{agfi-}) & WNS (ns) & WHS (ns) & Correct & Cycles & vs B & Memory stalls \\
     \midrule
-    B   & \texttt{0778d7e3946cffe9a} & +0.034 & +0.010 & \tbd & \tbd & 1.00$\times$ & \tbd \\
-    S   & as B                       &        &        & \tbd & \tbd & \tbd & \tbd \\
-    1   & \texttt{07e5af5be46957094} & +0.015 & +0.010 & \tbd & \tbd & \tbd & \tbd \\
-    2   & \texttt{08f573946383d081e} & +0.082 & +0.010 & \tbd & \tbd & \tbd & \tbd \\
-    1+2 & \texttt{02aa1e4f6e784ab8e} & +0.023 & +0.010 & \tbd & \tbd & \tbd & \tbd \\
+    B   & \texttt{0778d7e3946cffe9a} & +0.034 & +0.010 & yes & 871.37\,M & 1.00$\times$ & 483.00\,M (55.4\%) \\
+    S   & as B                       &        &        & yes & 59.73\,M & 14.6$\times$ & 32.65\,M (54.7\%) \\
+    1   & \texttt{07e5af5be46957094} & +0.015 & +0.010 & yes & 42.92\,M & 20.3$\times$ & 20.69\,M (48.2\%) \\
+    2   & \texttt{08f573946383d081e} & +0.082 & +0.010 & yes & 56.62\,M & 15.4$\times$ & 31.24\,M (55.2\%) \\
+    1+2 & \texttt{02aa1e4f6e784ab8e} & +0.023 & +0.010 & yes & 39.92\,M & 21.8$\times$ & 18.91\,M (47.4\%) \\
     3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    4   & as B                       &        &        & \tbd & \tbd & \tbd & \tbd \\
-    5   & \texttt{00e121aa18cda4109} & +0.002 & +0.010 & \tbd & \tbd & \tbd & \tbd \\
+    4   & as B                       &        &        & yes & 52.08\,M & 16.7$\times$ & 24.02\,M (46.1\%) \\
+    5   & \texttt{00e121aa18cda4109} & +0.002 & +0.010 & yes & 43.91\,M & 19.8$\times$ & 21.07\,M (48.0\%) \\
     All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     \bottomrule
   \end{tabular}
@@ -42,14 +44,29 @@ image. In every vector build the worst path is
 inside the HDK's DDR4 controller (its calibration and read-data logic, or
 its AXI clock converter), on the controller's own clock. It is not in the
 core or in our custom logic, which indicates that the ideas
-are not what limits timing in the Shell. \TODO{Where the matrix image's
-worst path is (its report is on the build instance).}
+are not what limits timing in the Shell. In the matrix image the worst
+path is a reset path in our custom logic, from the SoC reset register to
+the asynchronous clear of the DDR bridge. It has no logic levels and is
+almost all routing, so it is again not in the core or the matrix engine;
+a register stage on that reset would add margin if a later build needs
+it.
 
-\paragraph{Correctness and cycles.} \TODO{After the F2 session: each
-configuration's checksum, per-layer check and cycles; how F2 cycles
-compare with the Verilator ones (real DDR4 against the fixed-latency
-model); stall counts against Section~\ref{sec:results-sw}.}
+\paragraph{Correctness and cycles.} All configurations ran in one
+session, with B run again at the end. Every run gives the reference output,
+and all 28 convolution and depthwise layers are equal to TFLite's
+reference kernels, byte for byte. The repeated B run took exactly the same
+number of cycles, so nothing drifted during the session. 1+2 is the fastest
+configuration, 21.8$\times$ faster than B and 33.2\% faster than S; idea~1
+alone gives 28.1\%, idea~5 26.5\% and idea~2 5.2\% against S. F2 runs the
+vector configurations 14 to 21\% faster than the Verilator model, because
+its DDR4 waits less than the testbench's fixed-latency memory, but the
+order of the configurations is the same, and B is within 1.1\%.
 
-\paragraph{Idea 4 on F2.} \TODO{Configuration 4 against S on the same
-image: full-model cycles and external-wait cycles, the first measurement
-of tiling with the DMA engine and real memory latency.}
+\paragraph{Idea 4 on F2.} This is the first full-model measurement of
+DMA tiling, since it needs the DMA engine and real memory latency. Against
+S on the same image, tiling cuts the cycles spent waiting on external
+memory by 69.8\% (15.19\,M to 4.59\,M) for 5.7\% more instructions, and
+the full model runs 12.8\% faster. On top of idea~1 the gain is only
+2.4\% (42.92\,M to 41.89\,M cycles), although external waits still fall by
+47.5\%: with \texttt{dot4} there is less compute to hide the copies
+behind.
