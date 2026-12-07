@@ -1,8 +1,86 @@
 \subsection{Per-layer vector or matrix engine}
 \label{sec:engine}
 % Owner: @AayushMerchant. Only the owner edits this file; send changes to them on #66.
-% Issue #12 (closed). Matrix engine: hdl/verilog/rvv/design/Zvt/, enableVme. Combined builds use
-% vme_core_mini_axi_cc_library (ZVT_ON).
+% Issue #12 (closed). Kernels: #22, #38. Dispatcher: #47 (--//sw/opt/litert-micro:conv_engine_select).
+% Matrix engine: hdl/verilog/rvv/design/Zvt/, enableVme; core VmeCoreMiniHighmemAxi (ZVT_ON).
+% Numbers: #12 comments of 2026-11-05 (per layer), 2026-11-09 (area) and 2026-11-10 (with tflite_ties).
 
-\TODO{When the matrix engine beats the vector unit, the per-layer selection
-rule, and its cost in area.}
+The matrix engine is in the RTL but upstream has no TFLite Micro kernel
+that uses it. We wrote one for convolution and fully connected layers,
+measured every MobileNet convolution on both engines, and added a
+dispatcher that sends each layer to the faster one.
+
+\paragraph{Matrix kernel.} A convolution becomes a matrix product through
+im2col: each tile holds 16 output pixels as rows, with the filter taps and
+input channels along the reduction dimension $K$. One $K$-step updates up
+to four INT32 accumulator tiles (64 output channels), reusing the input
+rows across them. The filter is packed once at prepare time, and the input
+zero point is folded into the bias ($\sum_k w_k \cdot z_{\mathrm{in}}$), so
+the engine multiplies raw signed INT8 values. The accumulators are
+requantized per tile on the vector unit with the same code as the vector
+kernels, so idea~2 applies to both engines. A fully connected layer runs as
+a 1$\times$1 convolution; at batch size 1 it fills one of the tile's 16
+rows, so it stays on the vector unit.
+
+\paragraph{Which engine wins.} We ran all 15 convolutions with both kernels
+on the same \texttt{VmeCoreMiniHighmemAxi} build, with data in the DTCM
+(Table~\ref{tab:engine}). The two kernels give identical outputs on every
+layer. The matrix engine loses on the first two layers, which have 3 and 8
+input channels: its reduction dimension is mostly padding there, and the
+vector kernel is 2.4$\times$ and 1.5$\times$ faster. From 16 input channels
+on, the matrix engine wins, and its lead grows with depth, to 10.6$\times$
+on layer 30. Depthwise layers do not map to a matrix product and stay on
+the vector unit.
+
+\begin{table}[t]
+  \caption{Convolution cycles per layer on the vector unit and the matrix
+    engine (Verilator, \texttt{VmeCoreMiniHighmemAxi}, data in DTCM, with
+    the TFLite tie rounding). Bold marks the faster engine.}
+  \label{tab:engine}
+  \small
+  % Source: #12, comment of 2026-11-10, commit 16f2c172.
+  \begin{tabular}{@{}rlrr@{}}
+    \toprule
+    Layer & Shape (in $\rightarrow$ out channels) & Vector & Matrix \\
+    \midrule
+    0       & 3$\times$3/s2, 224$^2$, 3 $\rightarrow$ 8 & \textbf{4.06\,M} & 9.78\,M \\
+    2       & 1$\times$1, 112$^2$, 8 $\rightarrow$ 16   & \textbf{2.47\,M} & 3.59\,M \\
+    5       & 1$\times$1, 56$^2$, 16 $\rightarrow$ 32   & 1.20\,M & \textbf{1.00\,M} \\
+    7       & 1$\times$1, 56$^2$, 32 $\rightarrow$ 32   & 1.86\,M & \textbf{1.09\,M} \\
+    10      & 1$\times$1, 28$^2$, 32 $\rightarrow$ 64   & 0.92\,M & \textbf{0.38\,M} \\
+    12      & 1$\times$1, 28$^2$, 64 $\rightarrow$ 64   & 1.58\,M & \textbf{0.43\,M} \\
+    15      & 1$\times$1, 14$^2$, 64 $\rightarrow$ 128  & 0.80\,M & \textbf{0.18\,M} \\
+    17--25  & 1$\times$1, 14$^2$, 128 $\rightarrow$ 128 (each) & 1.47\,M & \textbf{0.22\,M} \\
+    28      & 1$\times$1, 7$^2$, 128 $\rightarrow$ 256  & 0.80\,M & \textbf{0.10\,M} \\
+    30      & 1$\times$1, 7$^2$, 256 $\rightarrow$ 256  & 1.52\,M & \textbf{0.14\,M} \\
+    32      & classifier, 256 $\rightarrow$ 5           & 8.1\,k  & \textbf{3.0\,k} \\
+    \midrule
+    \multicolumn{2}{@{}l}{All 15 layers} & 22.56\,M & 17.79\,M \\
+    \multicolumn{2}{@{}l}{Faster engine per layer} & \multicolumn{2}{c}{10.95\,M} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Selection rule.} The dispatcher behind
+\texttt{conv\_engine\_select} is a static rule in the \texttt{CONV\_2D}
+kernel: layers with at least 16 input channels go to the matrix engine,
+the rest to the vector unit. No layer is close to the boundary (the nearest
+is layer 5, where the matrix engine is 1.2$\times$ faster), so a threshold
+on input depth captures the whole table. On MobileNet it puts 13 of the 15
+convolutions on the matrix engine. Choosing per layer is 2.1$\times$ faster
+than running every convolution on the vector unit and 1.6$\times$ faster
+than running every one on the matrix engine. On the full model, with the
+tensor arena in external memory, it cuts cycles by 23\% against S
+(Section~\ref{sec:results-sw}).
+
+The rule was measured against the INT16 vector kernel. With idea~1 the
+vector unit gets faster on pointwise layers, and it beats the matrix engine
+on layers 5 and 7 as well, so the threshold has to be re-tuned for those
+builds (Section~\ref{sec:results-f2}).
+
+\paragraph{Cost.} The matrix engine is the largest change in this project.
+Out of context on the VU47P at 50~MHz it adds 192\,k LUTs (+44\%), 32\,k
+flip-flops, 448 DSPs and 32 URAMs, and adds 0.10~W of vectorless dynamic
+power. It routes and meets timing at 50~MHz, faster than upstream's 30~MHz
+target for matrix builds; the worst path is in the scalar core's
+retirement buffer, as in the baseline, not in the engine.

@@ -1,21 +1,115 @@
 \section{Background}
 \label{sec:background}
 % Owner: @AayushMerchant. Only the owner edits this file; send changes to them on #66.
+% Issues: #5 (profile), #7 (opcode space), #23 (rounding), #26 (vector conv kernels).
 
 \subsection{Coral NPU}
 % Sources: doc/overview.md, doc/microarch/, hdl/chisel/src/coralnpu/Parameters.scala.
-\TODO{The scalar RV32IMF front end, the RVV backend (VLEN = 128, Zve32x), the
-VME/Zvt matrix engine (enableVme), the ITCM and DTCM (32~KB DTCM in the
-baseline), the TileLink/AXI fabric and the DMA engine. A block diagram.}
+Coral NPU~\cite{CoralNPU:2025} is an open RISC-V core for edge machine
+learning, written in Chisel and SystemVerilog. Its scalar front end is an
+in-order, 4-wide superscalar RV32IMF core (with Zba, Zbb and Zicsr) with a
+retirement buffer, four ALUs and branch units, a 2-cycle multiplier and an
+FPU. Vector and matrix instructions are not executed in the front end: the
+scalar core decodes them only far enough to read scalar operands and then
+hands them to a decoupled back end through an 8-entry command queue.
+
+\paragraph{Vector unit.} The RVV~1.0 back end (Zve32x, VLEN~=~128~bits,
+SEW of 8, 16 or 32, LMUL up to 8) is a separate SystemVerilog design. It
+expands instructions into micro-ops, renames them and issues them
+out of order to reservation stations in front of two ALUs, two
+multiply/multiply-accumulate (MAC) units, a divider, two floating-point
+units and a permutation and reduction unit. A 16-entry reorder buffer
+retires them in order. Vector loads and stores go through the shared
+128-bit load/store unit (LSU).
+
+\paragraph{Matrix engine.} An optional, experimental implementation of the
+Vector Matrix Extension (VME, Zvt) adds 16 matrix tile registers and an
+array of processing elements that computes INT8, FP32 and BF16 matrix
+products. It is enabled by the \texttt{enableVme} flag, which also widens
+structures shared with the vector unit, so every vector change in this
+project is built and tested with and without it.
+
+\paragraph{Memory.} The core has tightly coupled instruction and data
+memories (ITCM and DTCM, 8~KB and 32~KB in the default configuration) and
+an AXI or TileLink port to the rest of the system. The SoC subsystem adds a
+DMA engine that copies between external memory and the DTCM. For simulation
+we use ``highmem'' builds with 1~MB of each, because MobileNet's code and
+weights do not fit in the default memories; the tensor arena (1.13~MB) is
+still larger than the DTCM, so the full-model runs keep it in external
+memory.
+
+\TODO{Block diagram: front end, vector back end, matrix engine, LSU, ITCM/DTCM,
+external memory and DMA. Mark where ideas 1, 2, 4 and 5 sit.}
 
 \subsection{Quantized inference on Coral NPU}
-% Sources: sw/opt/litert-micro/, sw/opt/rvv_opt.h, accumulator_util.h.
+% Sources: sw/opt/litert-micro/, accumulator_util.h, conv.cc, depthwise_conv.cc.
 MobileNet v1~\cite{Howard:MobileNets:2017} is run with INT8 weights and
 activations using integer-only arithmetic~\cite{Jacob:Quantization:2018}:
 each layer accumulates INT8 products into INT32, then requantizes the sum
-back to INT8 with a fixed-point multiplier and a rounding shift.
-\TODO{How the hand-optimized LiteRT Micro kernels map conv, depthwise conv
-and requantization onto RVV, and which instruction sequences dominate.}
+back to INT8. We use the 0.25-width, 224$\times$224 model from the
+upstream tests, run by TensorFlow Lite Micro~\cite{David:TFLM:2021}. It has
+15 regular convolutions (a 3$\times$3 stride-2 first layer, 13 pointwise
+1$\times$1 layers and a 1$\times$1 classifier) and 13 depthwise 3$\times$3
+convolutions.
+
+\paragraph{Requantization.} For each output channel $c$, TFLite turns the
+INT32 accumulator $a$ into an INT8 output with a Q31 multiplier $M_c$ and a
+shift $s_c$:
+\begin{equation}
+  \begin{aligned}
+    t &= \mathrm{SRDHM}\bigl(a \cdot 2^{\max(s_c,0)},\, M_c\bigr) \\
+    y &= \mathrm{clamp}\bigl(\mathrm{RDivPOT}(t,\, \max(-s_c,0)) + z_{\mathrm{out}},\; q_{\min},\, q_{\max}\bigr)
+  \end{aligned}
+  \label{eq:requant}
+\end{equation}
+where SRDHM is the saturating rounding doubling high multiply, RDivPOT is a
+rounding right shift that rounds ties away from zero, $z_{\mathrm{out}}$ is
+the output zero point and $[q_{\min},q_{\max}]$ is the activation range.
+RVV has close but not identical instructions: \texttt{vsmul} matches SRDHM
+exactly, but \texttt{vssra} with round-to-nearest-up rounds ties toward
+$+\infty$, so the two differ on negative exact ties ($-1.5$ becomes $-2$ in
+TFLite and $-1$ with \texttt{vssra}). We found that the upstream kernels
+have this mismatch; their tests use an output zero point of $-128$, which
+clamps every negative tie and hides it (Section~\ref{sec:verification}).
+Upstream's \texttt{PostprocessAcc} spends nine vector instructions per
+output vector on Equation~\ref{eq:requant} plus the bias.
+
+\paragraph{The upstream kernels.} The hand-optimized LiteRT Micro kernels
+use RVV for depthwise convolution, but the regular convolution has vector
+paths only for 4$\times$4 filters. Every MobileNet convolution falls back to
+TFLite's scalar reference kernel, so at \texttt{baseline-v0} the
+convolutions take 99.3\% of the cycles at 0.044 MACs per cycle, against
+0.72 for the vectorized depthwise layers (Table~\ref{tab:profile}). We
+therefore added vector 1$\times$1 and 3$\times$3 kernels as a software-only
+configuration, S, and measure the hardware ideas against it as well as
+against the baseline; otherwise the move off scalar code would be credited
+to the new instructions. S cuts full-model cycles by 12.9$\times$.
+
+\begin{table}[t]
+  \caption{Where MobileNet's cycles go at \texttt{baseline-v0} (Verilator
+    RTL, per-layer runs).}
+  \label{tab:profile}
+  \small
+  % Source: #5 (commits 4e555ef8 and b06c1f3c).
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Op & Layers & Cycles & Share & MAC/cycle \\
+    \midrule
+    Conv      & 15 & 837.7\,M & 99.3\% & 0.044 \\
+    Depthwise & 13 &   6.1\,M &  0.7\% & 0.715 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Free encoding space.} Upstream has no dot-product or
+requantization instruction. The custom opcodes are unused, but the Chisel
+front end compresses vector opcodes before passing them to the back end, so
+a custom opcode would mean widening that interface. Unused OP-V
+\texttt{funct6} values need only new decode entries; after removing those
+taken by the matrix engine and by draft extensions the pinned Spike knows,
+\texttt{010001}, \texttt{010011} and \texttt{111001} remain free in both
+decoders. Idea~1 uses the draft Zvdot4a8i encoding (formerly Zvqdotq) and
+idea~2 uses \texttt{010011} and \texttt{010001}.
 
 \subsection{AWS F2}
 F2 instances carry AMD Virtex UltraScale+ HBM VU47P FPGAs. A design is

@@ -1,12 +1,79 @@
 \section{Verification}
 \label{sec:verification}
 % Owner: @AayushMerchant. Only the owner edits this file; send changes to them on #66.
-
+% Issues: #23 (rounding), #8 and #9 (steps 2-6), #11 (tiled and full-model checks), #12, #59.
 % Correctness before speed: every kernel is checked against the TFLite Micro reference kernels
 % before it is timed (CLAUDE.md).
 
-\TODO{For each change: golden tests against TFLite Micro, ISS support in Spike
-and MPACT with co-simulation, cocotb RTL tests, and the regressions run with
-the switch off and on (and with and without ZVT\_ON). The full-model check:
-every conv and depthwise layer compared byte by byte with TFLite's reference
-kernel, allowing only the rounding-tie difference described in Section~\ref{sec:requant}.}
+Every change is checked for correctness before it is timed, at four levels:
+a reference model against TFLite, the instruction-set simulators (ISS), the
+RTL, and the full model. A change also has to leave the design unchanged
+with its switch off.
+
+\paragraph{Golden models.} Each new instruction has a scalar C reference
+model written from its definition (\texttt{requant\_ref.h},
+\texttt{dot4\_ref.h}). Before any simulator or RTL existed, host tests
+compared each model with TFLite Micro's reference code. For idea~2 that is
+about 3~million comparisons against \texttt{MultiplyByQuantizedMultiplier}
+and the gemmlowp primitives, covering random per-channel parameters, exact
+ties of both signs, saturation, shifts from $-31$ to $+10$ and zero
+multipliers, with no mismatches. For idea~1 a host pointwise convolution
+built the way the kernel works was compared byte by byte with TFLite's
+\texttt{ConvPerChannel} on every MobileNet pointwise shape, every input
+offset and extreme values. We checked that the tests can fail: replacing
+idea~2's tie rounding with \texttt{vssra}'s makes 6 of its 9 tests fail.
+
+\paragraph{Instruction-set simulators.} Each instruction is added to both
+ISS models, Spike and MPACT (\texttt{npusim}), as a patch file named after
+its idea. Spike already implements the draft dot-product extension, so
+idea~1 only enables it there. One test program per idea runs unchanged on
+both simulators and on the RTL, and compares every instruction with the
+reference model on random values, ties, saturation, out-of-range shifts,
+LMUL up to 8 and masking.
+
+\paragraph{Kernels.} The kernels that use the new instructions are compiled
+behind flags and checked on \texttt{npusim} against TFLite's reference
+kernels: the convolution tests, the 15 MobileNet convolution shapes, the
+depthwise test and the matrix-engine tests, each with the flag off and on.
+The DMA-tiled paths of idea~4 are checked tile by tile at DTCM budgets
+from 2 to 24~KB.
+
+\paragraph{RTL.} Each instruction has a cocotb test on a Verilator build of
+the core with its switch on, running the same program as the ISS test. The
+existing RVV arithmetic suite runs on the switched core and on the
+unchanged one. Co-simulation runs the RTL in lock step with Spike and MPACT
+under UVM and compares every retired instruction; for idea~2 that is
+164,641 instructions, including 1,152 of the new ones, with no
+mismatches. Because the matrix engine widens structures shared with the
+vector unit, every RVV change is built and tested with and without
+\texttt{ZVT\_ON}. With the switch off, the generated RTL of every existing
+core is unchanged (logically identical, apart from Chisel's temporary wire
+names). The stall counters are checked the same way: with them on,
+\texttt{mcycle} is the same as with them off on the same program.
+
+\paragraph{Rounding.} Writing idea~2's reference model showed that
+upstream's vector kernels are not bit-exact with TFLite: they round
+negative ties toward $+\infty$ (Section~\ref{sec:background}). The upstream
+tests could not see this, because they all use an output zero point of
+$-128$, which clamps every negative tie to $-128$. We kept
+\texttt{baseline-v0} as tagged and put the fix behind its own flag
+(\texttt{tflite\_ties}, about two vector instructions per block). With it
+on, every kernel matches TFLite on ties, and the tests use other output
+offsets. \TODO{Say which reported runs have \texttt{tflite\_ties} on: the
+\#12 engine table does; the \#59 stall runs and the \#8 cycles do not.}
+
+\paragraph{Full model.} \texttt{mobilenet\_vs\_tflite\_test} runs the whole
+model through the TFLite Micro interpreter and, for every convolution and
+depthwise layer, compares the optimized output with TFLite's reference
+kernel on the same input before continuing with the optimized output. All
+28 layers (1,260,677 bytes) are equal in every build we checked, and every
+build gives the same output checksum. The timed RTL runs check the five
+output scores of the final layer; every configuration in
+Section~\ref{sec:results} gives the same scores ($-85$, $-69$, $-78$,
+$-89$, $-64$).
+Because the model's ReLU6 layers have an output zero point of $-128$, the
+full model never exercises a negative tie; the tile tests above, with other
+offsets, are the ones that do.
+
+\TODO{The full test suite: how it is run (by hand on a Linux server, 5 to 6
+hours), and the result on the final commit of each configuration.}
