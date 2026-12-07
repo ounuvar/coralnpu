@@ -26,7 +26,6 @@ route, out of context on the VU47P with a 20~ns (50~MHz) clock.
     1+2 & +5,792  & +463    & $-$8 & 0 & 0  & +0.901 & +0.010 & +0.024 \\
     3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     5   & +195,576 & +31,939 & +448 & 0 & +32 & +1.186 & +0.010 & +0.098 \\
-    All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     \bottomrule
   \end{tabular}
 \end{table*}
@@ -50,11 +49,13 @@ load/store unit or the debug module), not in the vector unit, so the
 changes in WNS between rows reflect placement rather than the ideas'
 logic. In configuration~5 it runs from the scalar load/store unit into a
 vector reservation station, with 1.186~ns of slack; no path in the matrix
-engine limits timing. \TODO{The MAC unit's slack in 1 and 2.}
+engine limits timing. In the MAC units, where ideas~1 and~2 add logic,
+the worst path keeps 8.2~ns of slack in B and 8.4~ns with idea~1, 6.1~ns
+with idea~2 and 7.6~ns with both: idea~2 costs about 2~ns there, and every
+configuration keeps more than 6~ns of the 20~ns period.
 
 \paragraph{Power.} The vectorless estimate is dominated by static power,
 3.30~W of 4.20 to 4.23~W in the vector configurations, and ideas~1 and~2
 change dynamic power by at most 0.029~W. The matrix engine adds 0.094~W of
-dynamic power, for 4.295~W in total. \TODO{Can we read a
-measured power on F2 (for example \texttt{fpga-describe-local-image
--M})?}
+dynamic power, for 4.295~W in total. \TODO{Measured power from the F2
+session, if the Shell exposes it (\texttt{fpga-describe-local-image -M}).}
