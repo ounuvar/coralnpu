@@ -1,10 +1,104 @@
 \subsection{DMA tiling and double buffering}
 \label{sec:dma}
 % Owner: @Capheuss. Only the owner edits this file; send changes to them on #66.
-% Issue #11 (closed; PR #45). Switch: --//sw/opt/litert-micro:conv_tiling. Software only.
+% Issue #11 (closed; PR #45, merged as e9253601). Follow-up with idea 1: #74.
+% Switches: --//sw/opt/litert-micro:conv_tiling (memcpy, npusim) and tiling_dma (DMA engine, SoC
+% and F2). Software only. Numbers: #11 comments 6665444564, 6669754372 and 6734333114.
 
-Layers whose working set exceeds the 32~KB DTCM run from slower memory.
-\TODO{The tiling scheme: row tiling and output-channel chunking within a
-24~KB budget, double buffering with the DMA engine, cross-layer filter
-prefetch, and the limits of the DMA engine (no 2D mode, one outstanding
-transaction).}
+MobileNet's tensor arena (1.13~MB) and most of its filters do not fit in
+the 32~KB DTCM, so the layers run from external memory. In the Verilator
+profile about a quarter of all cycles are load/store requests waiting on
+the external bus (\#59). Idea~4 copies each layer through the DTCM in
+tiles, with the SoC's DMA engine fetching the next tile while the core
+computes on the current one. It changes only software.
+
+\paragraph{The DMA engine.} The engine has no 2D or strided mode, moves
+1 to 16 bytes per beat, keeps one transaction in flight and takes about
+82 cycles per beat in our simulation, about 0.2~bytes per cycle with
+16-byte beats. A tile is therefore a chain of descriptors, one per
+contiguous run, and the schedule has to keep the engine busy rather than
+the core waiting on it.
+
+\paragraph{Tiling scheme.} Tiles are planned once per layer, at prepare
+time, within a 24~KB budget, leaving the rest of the DTCM for the stack and
+the kernel's scratch.
+\begin{itemize}
+  \item \textbf{Pointwise layers} are split into tiles of output pixels.
+    Where the filter alone exceeds the budget (layers 15 to 30), the output
+    channels are also split into chunks; the largest chunks that fit are 96,
+    48, 56 and 24 channels for layers 15, 17, 28 and 30.
+  \item \textbf{The 3$\times$3 stride-2 first layer and the depthwise
+    layers} are split into rows, with halo rows re-fetched at tile edges and
+    the SAME padding applied only on the first and last tile.
+  \item \textbf{Double buffering:} the next tile's input, and the next
+    chunk's filter, are copied while the current tile runs. When two
+    buffers do not fit, the tile falls back to a single buffer.
+\end{itemize}
+Four optimizations on top of plain tiling were each measured on the largest
+layers (30 and 28) and kept: prefetching the next chunk's filter and
+spreading its copy across the tiles of the current chunk (21.6\% and
+29.0\% fewer cycles), merging small tiles with a cost model (4.6\% and
+4.2\%), building strided output copies from the same descriptors
+(3.8\% and 4.0\%), and overlapping the last output copy with the next
+tile (0.5\% and 1.1\%). They are all part of one switch: with
+\texttt{conv\_tiling} off, the kernels are unchanged.
+
+\paragraph{Effect per layer.} Table~\ref{tab:tiling} compares each tiled
+layer with the same kernel running untiled from external memory and with
+an ideal run with all its data in the DTCM, on the SoC simulation with an
+HBM latency model. Pointwise layers come within 9 to 29\% of the
+all-in-DTCM ceiling and run 6 to 10$\times$ faster than untiled. The
+overhead shrinks as layers grow, because the first, unhidden copy is a
+smaller share. Depthwise layers gain less: the depthwise kernel keeps the
+INT32 accumulators of a whole tile, which fills the budget, so layers 6 and
+13 get 1-row single-buffered tiles that wait on each input copy (layer 13
+spends 438\,k of its 747\,k cycles waiting). Layer 1, where the fast inner
+kernel runs inside each tile, comes within 5.5\% of the ceiling.
+
+\begin{table}[t]
+  \caption{Tiled convolution layers against all data in the DTCM and
+    against untiled external memory (RTL simulation of the SoC, HBM latency
+    model, vector kernels, 24~KB budget). Some layers are measured on a
+    slice at the full layer's geometry.}
+  \label{tab:tiling}
+  \small
+  % Source: #11, comments 6669754372 (pointwise) and 6734333114 (layer 0, depthwise).
+  \begin{tabular}{@{}rlrr@{}}
+    \toprule
+    Layer & Shape & vs DTCM & vs untiled \\
+    \midrule
+    0  & 3$\times$3/s2, 3 $\rightarrow$ 8        & +8.2\%  & 3.87$\times$ \\
+    5  & 1$\times$1, 16 $\rightarrow$ 32         & +28.6\% & 6.1$\times$ \\
+    7  & 1$\times$1, 32 $\rightarrow$ 32         & +21.1\% & 7.7$\times$ \\
+    10 & 1$\times$1, 32 $\rightarrow$ 64         & +18.1\% & 8.0$\times$ \\
+    12 & 1$\times$1, 64 $\rightarrow$ 64         & +11.5\% & 9.4$\times$ \\
+    15 & 1$\times$1, 64 $\rightarrow$ 128        & +8.6\%  & 9.8$\times$ \\
+    28 & 1$\times$1, 128 $\rightarrow$ 256       & +8.7\%  & 9.70$\times$ \\
+    30 & 1$\times$1, 256 $\rightarrow$ 256       & +12.5\% & 9.66$\times$ \\
+    \midrule
+    1  & depthwise 3$\times$3/s1, 8 ch            & +5.5\%  & 4.18$\times$ \\
+    6  & depthwise 3$\times$3/s2, 32 ch           & +220\%  & 1.93$\times$ \\
+    13 & depthwise 3$\times$3/s1, 128 ch          & +208\%  & 2.20$\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Correctness.} Every tiled output equals the untiled output of
+the same kernel, at budgets from 2 to 24~KB, and the full model through the
+TFLite Micro interpreter is equal to TFLite's reference layer by layer
+(Section~\ref{sec:verification}).
+
+\paragraph{With idea 1.} The tiled pointwise path first kept calling the
+INT16 kernel, so \texttt{dot4} saved almost nothing with tiling on. It now
+prepares and runs each output-channel chunk with \texttt{vdot4a}, and the
+planner sizes chunks for its smaller INT8 weight scratch: with both
+switches, \texttt{npusim} counts 21.8\% fewer instructions than with
+tiling alone (\#74).
+
+\paragraph{Limits.} The depthwise accumulators are the main one; keeping
+them for a strip of rows instead of the whole tile should bring layers 6
+and 13 near the DMA-bound floor, but we have not tried it. Two smaller
+gains are left: prefetching the first chunk of the next layer (about
+31\,k cycles per pointwise layer) and keeping small filters resident across
+inferences. The full-model effect needs the DMA engine and real memory
+latency, so it is measured on F2 (Section~\ref{sec:results-f2}).

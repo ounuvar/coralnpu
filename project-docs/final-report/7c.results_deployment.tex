@@ -3,7 +3,59 @@
 % Owner: @Capheuss. Only the owner edits this file; send changes to them on #66.
 % Issues #16 (baseline) and #17 (every configuration). One AFI per hardware configuration;
 % software-only configurations reuse the AFI of the hardware they run on.
+% DCPs: c98b282f (B, 1, 2, 1+2; batch 2026-12-06), 9dab3297 (5, without TB_SUPPORT). PR #79.
 
-\TODO{For each configuration: the AFI, post-route timing in the F2 build, and
-whether MobileNet ran correctly on F2 (the output checksum and the per-layer
-TFLite check), with the cycles measured on the FPGA.}
+Every hardware configuration was built inside the F2 Shell from one commit
+of \texttt{main}, with the stall counters, and turned into an FPGA image
+(Table~\ref{tab:f2}). The builds include the Shell, the custom logic and
+the SoC's peripherals, so their timing is the check that each configuration
+closes on the real device, not only out of context. Configurations~S
+and~4 change only software and run on B's image.
+
+\begin{table*}[t]
+  \caption{F2 images and MobileNet on F2. Timing is the post-route summary
+    of the HDK build (Vivado~2025.2); ``Correct'' means the five output
+    scores match TFLite and all 28 layers are equal to TFLite's reference
+    kernels.}
+  \label{tab:f2}
+  \small
+  % Source: #17. DCP results in PR #79; AFIs created 2026-12-07.
+  \begin{tabular}{@{}llrrlrrr@{}}
+    \toprule
+    Config & AFI (\texttt{agfi-}) & WNS (ns) & WHS (ns) & Correct & Cycles & vs B & Stall cycles \\
+    \midrule
+    B   & \texttt{0778d7e3946cffe9a} & +0.034 & +0.010 & \tbd & \tbd & 1.00$\times$ & \tbd \\
+    S   & as B                       &        &        & \tbd & \tbd & \tbd & \tbd \\
+    1   & \texttt{07e5af5be46957094} & +0.015 & +0.010 & \tbd & \tbd & \tbd & \tbd \\
+    2   & \texttt{08f573946383d081e} & +0.082 & +0.010 & \tbd & \tbd & \tbd & \tbd \\
+    1+2 & \texttt{02aa1e4f6e784ab8e} & +0.023 & +0.010 & \tbd & \tbd & \tbd & \tbd \\
+    3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    4   & as B                       &        &        & \tbd & \tbd & \tbd & \tbd \\
+    5   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\paragraph{Timing in the Shell.} All four vector images meet timing at the
+50~MHz core clock with the Shell's 250~MHz clock, but with little margin:
+the worst setup slack is 15 to 82~ps. In every build the worst path is
+inside the HDK's DDR4 controller (its calibration and read-data logic, or
+its AXI clock converter), on the controller's own clock. It is not in the
+core or in our custom logic, so the slack says little about the ideas; it
+varies with placement from build to build. \TODO{Add 5 once its DCP is in.}
+
+\paragraph{Correctness and cycles.} \TODO{After the F2 session: each
+configuration's checksum, per-layer check and cycles; how F2 cycles
+compare with the Verilator ones (real DDR4 against the fixed-latency
+model); stall counts against Section~\ref{sec:results-sw}.}
+
+\paragraph{Idea 4 on F2.} \TODO{Configuration 4 against S on the same
+image: full-model cycles and external-wait cycles, the first measurement
+of tiling with the DMA engine and real memory latency.}
+
+\paragraph{Images built before the trace change.} The four vector images
+were built with \texttt{TB\_SUPPORT} on (Section~\ref{sec:fpga}), so they
+carry the vector unit's instruction trace, which nothing on the FPGA reads.
+It does not change what the core computes or how many cycles it takes, so
+we did not rebuild them; the matrix image is built without it.

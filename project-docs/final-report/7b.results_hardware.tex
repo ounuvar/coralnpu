@@ -2,25 +2,65 @@
 \label{sec:results-hw}
 % Owner: @Capheuss. Only the owner edits this file; send changes to them on #66.
 % Out-of-context flow on the VU47P at 50 MHz: fpga/ooc/README.md. Baseline numbers: #6.
+% Numbers: re-run of B, 1, 2, 1+2 and 5 without TB_SUPPORT at 124d7a1b (#17; logs/p17/ooc_notb).
+% They replace #6, #8, #9 and #12, which all had TB_SUPPORT on.
 
-\begin{table}[t]
-  \caption{Resources added over the baseline and timing at 50~MHz (VU47P,
-  out of context).}
+Table~\ref{tab:area} gives each hardware configuration after place and
+route, out of context on the VU47P with a 20~ns (50~MHz) clock. Out of
+context, the core is measured without the F2 Shell or the SoC's
+peripherals, so the differences between rows are the ideas alone;
+Section~\ref{sec:results-f2} has the same configurations inside the Shell.
+Configuration~4 changes only software and is not listed; its hardware is
+B's.
+
+All rows are measured without \texttt{TB\_SUPPORT}, the vector unit's
+instruction trace for co-simulation, which upstream's FPGA builds turn on.
+It drives no logic the core runs, but with the matrix engine it adds a
+flip-flop copy of every matrix tile. Our earlier measurements had it on, so
+the numbers here replace them.
+
+\begin{table*}[t]
+  \caption{Resources and timing at 50~MHz after place and route (VU47P,
+    out of context, Vivado~2023.2.2). B gives totals; the other rows give
+    the change from B. Power is Vivado's vectorless estimate.}
   \label{tab:area}
   \small
-  \begin{tabular}{@{}lrrrrrr@{}}
+  % Source: #17 (commit 124d7a1b, TB_SUPPORT off). \TODO{comment link}.
+  \begin{tabular}{@{}lrrrrrrrr@{}}
     \toprule
-    Config & LUT & FF & DSP & BRAM & URAM & WNS (ns) \\
+    Config & LUT & FF & DSP & BRAM & URAM & WNS (ns) & WHS (ns) & Power (W) \\
     \midrule
-    B   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    1   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    2   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    1+2 & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    5   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    B   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    1   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    2   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    1+2 & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    5   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     \bottomrule
   \end{tabular}
-\end{table}
+\end{table*}
 
-\TODO{Power, and which paths limit timing.}
+\paragraph{The two instructions are cheap.} Ideas~1 and~2 reuse the
+existing multiply-accumulate units and add only the adders, shifts and
+muxes around them, about 1\% of the core's LUTs together and no DSPs or
+memory. \TODO{Confirm against the re-run.}
+
+\paragraph{The matrix engine is not.} It is by far the largest change: its
+processing elements add hundreds of DSPs, and its tiles live in URAM.
+\TODO{Numbers from the re-run, and how much of the earlier flip-flop
+increase was the trace copy.}
+
+\paragraph{Timing.} Every configuration routes and meets timing at
+50~MHz. The worst setup path is in the scalar core's retirement buffer, the
+same in the baseline and the matrix configuration, not in the vector unit
+or the matrix engine. The MAC unit, where ideas~1 and~2 add logic, keeps
+at least 5~ns of the 20~ns period. \TODO{Confirm the paths and slacks on
+the re-run.}
+
+\paragraph{Power.} The vectorless estimate is dominated by static power,
+about 3.3~W of a little over 4~W for every configuration, and the ideas
+change dynamic power by less than \TODO{} W.
+\TODO{Check the static and dynamic split on the re-run. Can we read a
+measured power on F2 (for example \texttt{fpga-describe-local-image
+-M})? If not, say so.}
