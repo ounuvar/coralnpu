@@ -3,7 +3,7 @@
 % Owner: @Capheuss. Only the owner edits this file; send changes to them on #66.
 % Out-of-context flow on the VU47P at 50 MHz: fpga/ooc/README.md. Baseline numbers: #6.
 % Numbers: re-run of B, 1, 2, 1+2 and 5 without TB_SUPPORT at 124d7a1b (#17; logs/p17/ooc_notb).
-% They replace #6, #8, #9 and #12, which all had TB_SUPPORT on.
+% #6, #8, #9 and #12 had TB_SUPPORT on; the routed area is the same within run-to-run variation.
 
 Table~\ref{tab:area} gives each hardware configuration after place and
 route, out of context on the VU47P with a 20~ns (50~MHz) clock.
@@ -15,7 +15,7 @@ route, out of context on the VU47P with a 20~ns (50~MHz) clock.
     Vivado's vectorless estimate.}
   \label{tab:area}
   \small
-  % Source: #17 (commit 124d7a1b, TB_SUPPORT off). \TODO{comment link}.
+  % Source: #17, issuecomment-7494318092 (commit 124d7a1b).
   \begin{tabular}{@{}lrrrrrrrr@{}}
     \toprule
     Config & LUT & FF & DSP & BRAM & URAM & WNS (ns) & WHS (ns) & Power (W) \\
@@ -25,7 +25,7 @@ route, out of context on the VU47P with a 20~ns (50~MHz) clock.
     2   & +4,129  & +162    & $-$8 & 0 & 0  & +0.743 & +0.009 & +0.029 \\
     1+2 & +5,792  & +463    & $-$8 & 0 & 0  & +0.901 & +0.010 & +0.024 \\
     3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    5   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    5   & +195,576 & +31,939 & +448 & 0 & +32 & +1.186 & +0.010 & +0.098 \\
     All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     \bottomrule
   \end{tabular}
@@ -39,18 +39,22 @@ flip-flops, and no DSPs or memory. Idea~2's 8 fewer DSPs come from Vivado
 mapping the multipliers differently, not from removed logic.
 
 \paragraph{The matrix engine is not.} It is by far the largest change as its
-processing elements add hundreds of DSPs, and its tiles live in URAM.
-\TODO{Numbers from the re-run}
+processing elements add 448 DSPs, more than doubling the core's 392, and its
+tiles take 32 more URAMs. It adds 195,576 LUTs (+44.7\%) and 31,939
+flip-flops (+25.5\%), about 34 times the LUTs of ideas~1 and~2 together.
 
 \paragraph{Timing.} Every configuration routes and meets timing at
 50~MHz. In every vector configuration the worst setup path is in the
 scalar core or the SoC's control logic (the interrupt register, the scalar
 load/store unit or the debug module), not in the vector unit, so the
 changes in WNS between rows reflect placement rather than the ideas'
-logic. \TODO{The worst path in 5, and the MAC unit's slack in 1 and 2.}
+logic. In configuration~5 it runs from the scalar load/store unit into a
+vector reservation station, with 1.186~ns of slack; no path in the matrix
+engine limits timing. \TODO{The MAC unit's slack in 1 and 2.}
 
 \paragraph{Power.} The vectorless estimate is dominated by static power,
 3.30~W of 4.20 to 4.23~W in the vector configurations, and ideas~1 and~2
-change dynamic power by at most 0.029~W. \TODO{5's power. Can we read a
+change dynamic power by at most 0.029~W. The matrix engine adds 0.094~W of
+dynamic power, for 4.295~W in total. \TODO{Can we read a
 measured power on F2 (for example \texttt{fpga-describe-local-image
 -M})?}
