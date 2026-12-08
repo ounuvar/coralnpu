@@ -15,24 +15,25 @@ closes on the real device. Configurations~S and~4 change only software and there
     of the HDK build (Vivado~2025.2); ``Correct'' means the five output
     scores match TFLite and all 28 layers are equal to TFLite's reference
     kernels. Cycles and memory-stall cycles are for the whole model
-    (\texttt{Invoke}), with the share of cycles in brackets.}
+    (\texttt{Invoke}), with the share of cycles in brackets. Energy per
+    inference is the power in Table~\ref{tab:area} times the run time.}
   \label{tab:f2}
   \small
   % Source: #17. DCP results in PR #79; AFIs created 2026-12-07 (5: afi-00f0d9cceb2f4366e).
   % F2 runs: #17 issuecomment-7498372778 (session 2026-12-07 22:27Z).
-  \begin{tabular}{@{}llrrlrrr@{}}
+  \begin{tabular}{@{}llrrlrrrr@{}}
     \toprule
-    Config & AFI (\texttt{agfi-}) & WNS (ns) & WHS (ns) & Correct & Cycles & vs B & Memory stalls \\
+    Config & AFI (\texttt{agfi-}) & WNS (ns) & WHS (ns) & Correct & Cycles & vs B & Memory stalls & Energy (J) \\
     \midrule
-    B   & \texttt{0778d7e3946cffe9a} & +0.034 & +0.010 & yes & 871.37\,M & 1.00$\times$ & 483.00\,M (55.4\%) \\
-    S   & as B                       &        &        & yes & 59.73\,M & 14.6$\times$ & 32.65\,M (54.7\%) \\
-    1   & \texttt{07e5af5be46957094} & +0.015 & +0.010 & yes & 42.92\,M & 20.3$\times$ & 20.69\,M (48.2\%) \\
-    2   & \texttt{08f573946383d081e} & +0.082 & +0.010 & yes & 56.62\,M & 15.4$\times$ & 31.24\,M (55.2\%) \\
-    1+2 & \texttt{02aa1e4f6e784ab8e} & +0.023 & +0.010 & yes & 39.92\,M & 21.8$\times$ & 18.91\,M (47.4\%) \\
-    3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    4   & as B                       &        &        & yes & 52.08\,M & 16.7$\times$ & 24.02\,M (46.1\%) \\
-    5   & \texttt{00e121aa18cda4109} & +0.002 & +0.010 & yes & 43.91\,M & 19.8$\times$ & 21.07\,M (48.0\%) \\
-    All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    B   & \texttt{0778d7e3946cffe9a} & +0.034 & +0.010 & yes & 871.37\,M & 1.00$\times$ & 483.00\,M (55.4\%) & 73.14 \\
+    S   & as B                       &        &        & yes & 59.73\,M & 14.6$\times$ & 32.65\,M (54.7\%) & 5.01 \\
+    1   & \texttt{07e5af5be46957094} & +0.015 & +0.010 & yes & 42.92\,M & 20.3$\times$ & 20.69\,M (48.2\%) & 3.61 \\
+    2   & \texttt{08f573946383d081e} & +0.082 & +0.010 & yes & 56.62\,M & 15.4$\times$ & 31.24\,M (55.2\%) & 4.79 \\
+    1+2 & \texttt{02aa1e4f6e784ab8e} & +0.023 & +0.010 & yes & 39.92\,M & 21.8$\times$ & 18.91\,M (47.4\%) & 3.37 \\
+    3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    4   & as B                       &        &        & yes & 52.08\,M & 16.7$\times$ & 24.02\,M (46.1\%) & 4.37 \\
+    5   & \texttt{00e121aa18cda4109} & +0.002 & +0.010 & yes & 43.91\,M & 19.8$\times$ & 21.07\,M (48.0\%) & 3.77 \\
+    All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     \bottomrule
   \end{tabular}
 \end{table*}
@@ -70,3 +71,12 @@ the full model runs 12.8\% faster. On top of idea~1 the gain is only
 2.4\% (42.92\,M to 41.89\,M cycles), although external waits still fall by
 47.5\%: with \texttt{dot4} there is less compute to hide the copies
 behind.
+
+\paragraph{Energy per inference.} Static power is 3.30~W, 77 to 79\% of
+the core's estimated power in every configuration, and the ideas change
+the total by at most 0.1~W, so energy follows the cycle count. 1+2 uses
+3.37~J per inference, 32.8\% less than S (5.01~J) and 21.7$\times$ less
+than B (73.1~J). Idea~5 raises power the most, by 2.3\%, but saves 26.5\%
+of the cycles, so it still uses 24.8\% less energy than S.
+\TODO{F2 power soak for B and All: Vccint on the vector and the matrix
+image, with the core busy.}
