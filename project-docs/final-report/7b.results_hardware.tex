@@ -15,7 +15,8 @@ route, out of context on the VU47P with a 20~ns (50~MHz) clock.
     Vivado's vectorless estimate.}
   \label{tab:area}
   \small
-  % Source: #17, issuecomment-7494318092 (commit 124d7a1b).
+  % Source: #17, issuecomment-7494318092 (commit 124d7a1b). All (1+2+4+5 hardware =
+  % matrix with DOT4_ON REQUANT_ON) at 2faeb9f2, same HDL; logs/p17/ooc_all.
   \begin{tabular}{@{}lrrrrrrrr@{}}
     \toprule
     Config & LUT & FF & DSP & BRAM & URAM & WNS (ns) & WHS (ns) & Power (W) \\
@@ -26,6 +27,7 @@ route, out of context on the VU47P with a 20~ns (50~MHz) clock.
     1+2 & +5,792  & +463    & $-$8 & 0 & 0  & +0.901 & +0.010 & +0.024 \\
     3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     5   & +195,576 & +31,939 & +448 & 0 & +32 & +1.186 & +0.010 & +0.098 \\
+    All & +201,312 & +32,197 & +440 & 0 & +32 & +1.762 & +0.010 & +0.105 \\
     \bottomrule
   \end{tabular}
 \end{table*}

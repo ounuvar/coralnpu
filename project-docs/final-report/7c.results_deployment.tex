@@ -35,7 +35,7 @@ closes on the real device. Configurations~S and~4 change only software and there
     3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
     4   & as B                       &        &        & yes & 52.08\,M & 16.7$\times$ & 24.02\,M (46.1\%) & 4.37 \\
     5   & \texttt{00e121aa18cda4109} & +0.002 & +0.010 & yes & 43.91\,M & 19.8$\times$ & 21.07\,M (48.0\%) & 3.77 \\
-    All & \texttt{09a5945e77f6e5f79} & +0.016 & +0.010 & yes & 38.34\,M & 22.7$\times$ & 16.38\,M (42.7\%) & \tbd \\
+    All & \texttt{09a5945e77f6e5f79} & +0.016 & +0.010 & yes & 38.34\,M & 22.7$\times$ & 16.38\,M (42.7\%) & 3.30 \\
     \bottomrule
   \end{tabular}
 \end{table*}
@@ -82,7 +82,9 @@ the core's estimated power in every configuration, and the ideas change
 the total by at most 0.1~W, so energy follows the cycle count. 1+2 uses
 3.37~J per inference, 32.8\% less than S (5.01~J) and 21.7$\times$ less
 than B (73.1~J). Idea~5 raises power the most, by 2.3\%, but saves 26.5\%
-of the cycles, so it still uses 24.8\% less energy than S.
+of the cycles, so it still uses 24.8\% less energy than S. All draws
+2.5\% more than B but needs the fewest joules, 3.30~J per inference:
+2.1\% less than 1+2, 34.2\% less than S and 22.2$\times$ less than B.
 On F2, the Shell reports the FPGA's core-rail (Vccint) power in whole
 watts. To read it with the core busy, B and All repeated the model for
 about 70~s each while the power was sampled every 2~s. Apart from the
