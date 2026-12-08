@@ -35,6 +35,9 @@ includes the move to vector code; a speedup against S belongs to the idea.
 measured from a recorded commit with the same model, input and clock. A
 software-only configuration runs on the hardware of the configuration it
 builds on; configuration~4, for example, uses B's hardware and FPGA image.
+All combines every idea that helped, ideas 1, 2, 4 and 5. Idea~3 adds no
+hardware and no kernel change (Section~\ref{sec:depthwise}), so
+configuration~3 was not built.
 
 \begin{table}[t]
   \caption{Evaluated configurations. Kernel flags are Bazel flags of
@@ -52,10 +55,10 @@ builds on; configuration~4, for example, uses B's hardware and FPGA image.
     1    & \texttt{DOT4\_ON} & S + \texttt{dot4} \\
     2    & \texttt{REQUANT\_ON} & S + \texttt{fused\_requant} \\
     1+2  & both & S + both \\
-    3    & \TODO{depthwise, \#10} & \TODO{} \\
+    3    & not built (Section~\ref{sec:depthwise}) & \\
     4    & as B & S + \texttt{tiling\_dma} \\
     5    & \texttt{ZVT\_ON} & S + \texttt{conv\_engine\_select} \\
-    All  & \TODO{every change that helped} & \TODO{} \\
+    All  & \texttt{ZVT\_ON} + 1+2 & S + 1, 2, 4 and 5 \\
     \bottomrule
   \end{tabular}
 \end{table}
