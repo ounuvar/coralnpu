@@ -59,5 +59,10 @@ configuration keeps more than 6~ns of the 20~ns period.
 \paragraph{Power.} The vectorless estimate is dominated by static power,
 3.30~W of 4.20 to 4.23~W in the vector configurations, and ideas~1 and~2
 change dynamic power by at most 0.029~W. The matrix engine adds 0.094~W of
-dynamic power, for 4.295~W in total. \TODO{Measured power from the F2
-session, if the Shell exposes it (\texttt{fpga-describe-local-image -M}).}
+dynamic power, for 4.295~W in total, and All, with both instructions on
+top of it, reaches 4.302~W. On F2 the Shell reports the FPGA's core-rail
+(Vccint) power only in whole watts. With MobileNet repeated for about
+70~s, both B's and All's images read 4~W, a difference below that
+resolution and in line with the 0.105~W estimate
+(Section~\ref{sec:results-f2}), so the power figures here are Vivado's
+estimates.
