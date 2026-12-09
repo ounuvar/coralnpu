@@ -6,7 +6,7 @@
 
 Upstream Coral NPU has an FPGA flow only for Google's own board (an
 \texttt{xcvu13p} with FuseSoC and Vivado). AWS F2 instead gives a VU47P
-behind a fixed Shell. The design is a custom logic (CL) block that talks to
+behind a fixed Shell. Therefore, the design is a custom logic (CL) block that talks to
 the host over PCIe through the Shell; it has no pins of its own, and reaches
 DDR4 through the Shell's memory controller. We ported the SoC in three
 layers, each tested before the next.
@@ -19,7 +19,7 @@ the 10~MHz ISP clock with one MMCM. Flash, GPIO, the camera and I2C are
 tied off. Out of context it closes timing at 50~MHz in both the vector and
 the matrix configurations.
 
-\paragraph{The custom logic.} \texttt{cl\_coralnpu} adds what the Shell
+\paragraph{Custom logic.} \texttt{cl\_coralnpu} adds what the Shell
 needs around \texttt{chip\_f2}:
 \begin{itemize}
   \item \textbf{Host access} through registers on the Shell's OCL

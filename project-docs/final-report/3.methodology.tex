@@ -10,7 +10,7 @@
 \paragraph{Baseline.} All numbers are relative to the unmodified upstream
 commit which is tagged \texttt{baseline-v0}. Every change is tied to a switch
 to ensure the baseline model is not inadvertently modified, for the kernels this is a compile flag, 
-while the hardware uses a SystemVerilog define and a \texttt{Parameters.scala} flag
+while the hardware uses a SystemVerilog define and a \texttt{Parameters.scala} flag.
 With every switch off, the design behaves exactly like the baseline; for hardware switches in particular, 
 we check that the generated RTL of every existing core is logically unchanged (Section~\ref{sec:verification}).
 Because the upstream convolutions run on scalar reference code, we also report each idea against S, the 
@@ -19,19 +19,19 @@ includes the move to vector code; a speedup against S belongs to the idea.
 
 \paragraph{Three axes.} A result counts only if it is reported on all three:
 \begin{itemize}
-  \item \textbf{Software:} cycles per kernel and per MobileNet layer,
+  \item \textbf{Software.} Cycles per kernel and per MobileNet layer,
     full-model cycles, instruction count and memory stall cycles. Cycles
     come from \texttt{mcycle} and \texttt{minstret} on RTL simulation or on
     F2; the \texttt{npusim} instruction-set simulator gives instruction
     counts and correctness only.
-  \item \textbf{Hardware:} added LUTs, FFs, DSPs, BRAM and URAM, power, and
+  \item \textbf{Hardware.} Added LUTs, FFs, DSPs, BRAM and URAM, power, and
     worst negative slack (WNS) at the 50~MHz target clock, from
     out-of-context synthesis and implementation on the VU47P part.
-  \item \textbf{Deployment:} the configuration builds, meets timing, and
+  \item \textbf{Deployment.} The configuration builds, meets timing, and
     runs MobileNet correctly on F2.
 \end{itemize}
 
-\paragraph{Configurations.} Table~\ref{tab:configs} lists them. Each is
+\paragraph{Configurations.} Table~\ref{tab:configs} lists the configurations tested. Each is
 measured from a recorded commit with the same model, input and clock. A
 software-only configuration runs on the hardware of the configuration it
 builds on; configuration~4, for example, uses B's hardware and FPGA image.
@@ -46,7 +46,7 @@ configuration~3 was not built.
   \label{tab:configs}
   \footnotesize
   % Issues: B #2-#6, S #26, 1 #8, 2 #9, 3 #10, 4 #11, 5 #12, All #17.
-  \begin{tabular}{@{}lll@{}}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lll@{}}
     \toprule
     Name & Hardware & Kernel flags \\
     \midrule
@@ -60,7 +60,7 @@ configuration~3 was not built.
     5    & \texttt{ZVT\_ON} & S + \texttt{conv\_engine\_select} \\
     All  & \texttt{ZVT\_ON} + 1+2 & S + 1, 2, 4 and 5 \\
     \bottomrule
-  \end{tabular}
+  \end{tabular*}
 \end{table}
 
 \paragraph{Workload.} MobileNet v1 with width multiplier 0.25 at
@@ -70,27 +70,26 @@ against TFLite Micro's reference result before its cycles are used.
 
 \paragraph{Testing Methodology.}
 \begin{itemize}
-  \item \textbf{RTL simulation:} Verilator~5.052 models of the core with
+  \item \textbf{RTL simulation.} Verilator~5.052 models of the core with
     1~MB instruction and data memories (``highmem''), because MobileNet does
     not fit in the default 8~KB ITCM and 32~KB DTCM. External memory is a
     fixed-latency model. These runs will give cycles per layer and full-model cycles,
     but the core-only models have no DMA engine, so idea~4 is not
     measured on them.
-  \item \textbf{Stall counters:} every F2 image has eight counters
+  \item \textbf{Stall counters.} Every F2 image has eight counters
     so we can count memory-stall, external-wait and no-dispatch cycles
     alongside \texttt{mcycle}. They have their own switch and do not change
     cycle counts, so they are useful for understanding the performance of each
     configuration.
-  \item \textbf{FPGA area and timing:} conducted with Vivado 2023.2.2 on the university's
-    servers, out of context on the VU47P 
+  \item \textbf{FPGA area and timing.} Reports were collected with Vivado 2023.2.2 on the university's servers, out of context on the VU47P 
     (\texttt{xcvu47p-fsvh2892-2-e})
     with a 20~ns clock, followed by place and route
     (Section~\ref{sec:results-hw}).
-  \item \textbf{F2:} tests the same SoC with real DDR4, built with the AWS
+  \item \textbf{F2.} Functional and performance tests were conducted on the same SoC with real DDR4, built with the AWS
     hardware development kit (HDK) in Vivado~2025.2 and run on an
     f2.6xlarge instance (Section~\ref{sec:fpga}). F2 cycles are not
     directly comparable with simulated ones, because the memory latency
     differs, so every configuration, B included, is measured on F2.
-  \item \textbf{Software:} the pinned Linux RISC-V toolchain, targeting
-    \texttt{rv32imf\_zve32x\_zicsr\_zifencei\_zbb} GCC 16.1.0.
+  \item \textbf{Software.} We used the pinned Linux RISC-V toolchain, targeting
+    \texttt{rv32imf\_zve32x\_zicsr\_zifencei\_zbb} GCC-16.1.0.
 \end{itemize}

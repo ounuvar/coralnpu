@@ -6,7 +6,7 @@
 % DCPs: c98b282f (B, 1, 2, 1+2; batch 2026-12-06), 9dab3297 (5, without TB_SUPPORT). PR #79.
 % ddceacd9 (All = matrix_dot4_requant, also 1+5): afi-0b7cb5f24f4bdb90b.
 
-Every hardware configuration was built inside the F2 Shell with the stall counters, 
+Every hardware configuration was built inside the F2 Shell with stall counters, 
 and turned into an FPGA image (Table~\ref{tab:f2}). The builds include the Shell, the custom logic and
 the SoC's peripherals, so their timing is the check that each configuration
 closes on the real device. Configurations~S and~4 change only software and therefore run on B's image.
@@ -23,7 +23,7 @@ closes on the real device. Configurations~S and~4 change only software and there
   % Source: #17. DCP results in PR #79; AFIs created 2026-12-07 (5: afi-00f0d9cceb2f4366e).
   % F2 runs: #17 issuecomment-7498372778 (session 2026-12-07 22:27Z); All and the power soak:
   % #17 issuecomment-7504540931 (session 2026-12-08 03:00Z, bundles f3675c30).
-  \begin{tabular}{@{}llrrlrrrr@{}}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llrrlrrrr@{}}
     \toprule
     Config & AFI (\texttt{agfi-}) & WNS (ns) & WHS (ns) & Correct & Cycles & vs B & Memory stalls & Energy (J) \\
     \midrule
@@ -36,57 +36,46 @@ closes on the real device. Configurations~S and~4 change only software and there
     5   & \texttt{00e121aa18cda4109} & +0.002 & +0.010 & yes & 43.91\,M & 19.8$\times$ & 21.07\,M (48.0\%) & 3.77 \\
     All & \texttt{09a5945e77f6e5f79} & +0.016 & +0.010 & yes & 38.34\,M & 22.7$\times$ & 16.38\,M (42.7\%) & 3.30 \\
     \bottomrule
-  \end{tabular}
+  \end{tabular*}
 \end{table*}
 
 \paragraph{Timing in the Shell.} All six images meet timing at the
 50~MHz core clock with the Shell's 250~MHz clock, with the worst setup slack
 between 15 and 82~ps for the four vector images, 2~ps for the matrix
-image and 16~ps for All. In every vector build and in All the worst path is
-inside the HDK's DDR4 controller (its calibration and read-data logic, or
-its AXI clock converter), on the controller's own clock. It is not in the
+image and 16~ps for All. In every vector build and in the All build the worst path is
+inside the HDK's DDR4 controller on the controller's own clock. It is not in the
 core or in our custom logic, which indicates that the ideas
 are not what limits timing in the Shell. In the image for idea~5 alone the worst
 path is a reset path in our custom logic, from the SoC reset register to
 the asynchronous clear of the DDR bridge. It has no logic levels and is
-almost all routing, so it is again not in the core or the matrix engine;
-a register stage on that reset would add margin if a later build needs
-it.
+almost all routing, so it is again not in the core or the matrix engine.
 
-\paragraph{Correctness and cycles.} All configurations but All ran in one
-session, with B run again at the end; All ran in a second session with B
-before and after it. Every run gives the reference output,
+\paragraph{Correctness and cycles.} Every run gives the reference output,
 and all 28 convolution and depthwise layers are equal to TFLite's
-reference kernels, byte for byte. The repeated B run took exactly the same
-number of cycles, so nothing drifted during the session. All is the fastest
+reference kernels, byte for byte. \texttt{All} is the fastest
 configuration, 22.7$\times$ faster than B, 35.8\% faster than S and 4.0\%
 faster than 1+2 (21.8$\times$); idea~1 alone gives 28.1\%, idea~5 26.5\%
 and idea~2 5.2\% against S. With \texttt{dot4} on the matrix image, the
-engine choice still saves 3.3\% against idea~1 alone (41.52\,M cycles). F2 runs the
-vector configurations 14 to 21\% faster than the Verilator model, because
-its DDR4 waits less than the testbench's fixed-latency memory, but the
-order of the configurations is the same, and B is within 1.1\%.
+engine choice still saves 3.3\% against idea~1 alone (41.52\,M cycles).
 
-\paragraph{Idea 4 on F2.} This is the first full-model measurement of
-DMA tiling, since it needs the DMA engine and real memory latency. Against
+\paragraph{Idea 4 on F2.} Against
 S on the same image, tiling cuts the cycles spent waiting on external
 memory by 69.8\% (15.19\,M to 4.59\,M) for 5.7\% more instructions, and
 the full model runs 12.8\% faster. On top of idea~1 the gain is only
 2.4\% (42.92\,M to 41.89\,M cycles), although external waits still fall by
-47.5\%: with \texttt{dot4} there is less compute to hide the copies
-behind.
+47.5\% since there is less compute to hide the copies
+behind in \texttt{dot4}.
 
 \paragraph{Energy per inference.} Static power is 3.30~W, 77 to 79\% of
 the core's estimated power in every configuration, and the ideas change
 the total by at most 0.1~W, so energy follows the cycle count. 1+2 uses
 3.37~J per inference, 32.8\% less than S (5.01~J) and 21.7$\times$ less
 than B (73.1~J). Idea~5 raises power the most, by 2.3\%, but saves 26.5\%
-of the cycles, so it still uses 24.8\% less energy than S. All draws
-2.5\% more than B but needs the fewest joules, 3.30~J per inference:
+of the cycles, so it still uses 24.8\% less energy than S. The All configuration draws
+2.5\% more than B but needs the fewest joules, 3.30~J per inference, which is
 2.1\% less than 1+2, 34.2\% less than S and 22.2$\times$ less than B.
 On F2, the Shell reports the FPGA's core-rail (Vccint) power in whole
-watts. To read it with the core busy, B and All repeated the model for
-about 70~s each while the power was sampled every 2~s. Apart from the
+watts. Apart from the
 first seconds after the session's first image load, every sample on both
 images reads 4~W, so the vector and matrix images differ by less than the
 1~W resolution, in line with the 0.1~W estimate.

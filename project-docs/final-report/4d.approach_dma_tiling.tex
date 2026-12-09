@@ -50,10 +50,10 @@ HBM latency model. Pointwise layers come within 9 to 29\% of the
 all-in-DTCM ceiling and run 6 to 10$\times$ faster than untiled. The
 overhead shrinks as layers grow, because the first, unhidden copy is a
 smaller share. Depthwise layers gain less since the depthwise kernel keeps the
-INT32 accumulators of a whole tile, which fills the budget, so layers 6 and
+INT32 accumulators of a whole tile, which fills the budget. As a result, layers 6 and
 13 get 1-row single-buffered tiles that wait on each input copy (layer 13
-spends 438\,k of its 747\,k cycles waiting). Layer 1, where the fast inner
-kernel runs inside each tile, comes within 5.5\% of the ceiling.
+spends 438\,k of its 747\,k cycles waiting), and layer 1, where the fast inner
+kernel runs inside each tile, ultimately comes within 5.5\% of the ceiling.
 
 \begin{table}[t]
   \caption{Tiled convolution layers against all data in the DTCM and
@@ -63,7 +63,7 @@ kernel runs inside each tile, comes within 5.5\% of the ceiling.
   \label{tab:tiling}
   \small
   % Source: #11, comments 6669754372 (pointwise) and 6734333114 (layer 0, depthwise).
-  \begin{tabular}{@{}rlrr@{}}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}rlrr@{}}
     \toprule
     Layer & Shape & vs DTCM & vs untiled \\
     \midrule
@@ -80,7 +80,7 @@ kernel runs inside each tile, comes within 5.5\% of the ceiling.
     6  & depthwise 3$\times$3/s2, 32 ch           & +220\%  & 1.93$\times$ \\
     13 & depthwise 3$\times$3/s1, 128 ch          & +208\%  & 2.20$\times$ \\
     \bottomrule
-  \end{tabular}
+  \end{tabular*}
 \end{table}
 
 \paragraph{Correctness.} Every tiled output equals the untiled output of

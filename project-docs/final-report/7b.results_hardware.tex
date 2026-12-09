@@ -17,7 +17,7 @@ route, out of context on the VU47P with a 20~ns (50~MHz) clock.
   \small
   % Source: #17, issuecomment-7494318092 (commit 124d7a1b). All (1+2+4+5 hardware =
   % matrix with DOT4_ON REQUANT_ON) at 2faeb9f2, same HDL; logs/p17/ooc_all.
-  \begin{tabular}{@{}lrrrrrrrr@{}}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
     \toprule
     Config & LUT & FF & DSP & BRAM & URAM & WNS (ns) & WHS (ns) & Power (W) \\
     \midrule
@@ -28,7 +28,7 @@ route, out of context on the VU47P with a 20~ns (50~MHz) clock.
     5   & +195,576 & +31,939 & +448 & 0 & +32 & +1.186 & +0.010 & +0.098 \\
     All & +201,312 & +32,197 & +440 & 0 & +32 & +1.762 & +0.010 & +0.105 \\
     \bottomrule
-  \end{tabular}
+  \end{tabular*}
 \end{table*}
 
 \paragraph{The two instructions are cheap.} Ideas~1 and~2 reuse the
@@ -51,17 +51,16 @@ changes in WNS between rows reflect placement rather than the ideas'
 logic. In configuration~5 it runs from the scalar load/store unit into a
 vector reservation station, with 1.186~ns of slack; no path in the matrix
 engine limits timing. In the MAC units, where ideas~1 and~2 add logic,
-the worst path keeps 8.2~ns of slack in B and 8.4~ns with idea~1, 6.1~ns
-with idea~2 and 7.6~ns with both: idea~2 costs about 2~ns there, and every
-configuration keeps more than 6~ns of the 20~ns period.
+the worst path keeps 8.2~ns of slack in B, 8.4~ns with idea~1, 6.1~ns
+with idea~2, and 7.6~ns with both. This shows us that idea~2 costs about 2~ns, 
+and every configuration keeps more than 6~ns of the 20~ns period.
 
 \paragraph{Power.} The vectorless estimate is dominated by static power,
 3.30~W of 4.20 to 4.23~W in the vector configurations, and ideas~1 and~2
 change dynamic power by at most 0.029~W. The matrix engine adds 0.094~W of
 dynamic power, for 4.295~W in total, and All, with both instructions on
 top of it, reaches 4.302~W. On F2 the Shell reports the FPGA's core-rail
-(Vccint) power only in whole watts. With MobileNet repeated for about
-70~s, both B's and All's images read 4~W, a difference below that
-resolution and in line with the 0.105~W estimate
-(Section~\ref{sec:results-f2}), so the power figures here are Vivado's
+(Vccint) power only in whole watts, so both B's and All's images read 4~W, 
+indicating a difference below that resolution and in line with the 0.105~W estimate
+(Section~\ref{sec:results-f2}). Hence, the power figures here are Vivado's
 estimates.
