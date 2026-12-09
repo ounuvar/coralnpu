@@ -62,12 +62,9 @@ engine choice still saves 3.3\% against idea~1 alone (41.52\,M cycles).
 S on the same image, tiling cuts the cycles spent waiting on external
 memory by 69.8\% (15.19\,M to 4.59\,M) for 5.7\% more instructions, and
 the full model runs 12.8\% faster. On top of idea~1 the gain is only
-2.4\% (42.92\,M to 41.89\,M cycles). External waits fall by only 47.5\%
-(8.87\,M to 4.66\,M), because idea~1 alone already lowered them from
-15.19\,M; with or without it, tiling ends near 4.6\,M. And with
-\texttt{dot4} there is less compute to hide the copies behind, so most of
-the 4.21\,M cycles of waits saved go to tiling's extra instructions and to
-copies that are no longer hidden.
+2.4\% (42.92\,M to 41.89\,M cycles). Idea~1 already removes some
+external waits, so tiling cuts them by only 47.5\%, and \texttt{dot4}
+leaves less compute to hide the copies behind.
 
 \paragraph{Energy per inference.} Static power is 3.30~W, 77 to 79\% of
 the core's estimated power in every configuration, and the ideas change
