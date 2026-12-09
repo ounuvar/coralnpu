@@ -45,14 +45,14 @@ so that with it off, the kernels are unchanged.
 
 \paragraph{Effect per layer.} Table~\ref{tab:tiling} compares each tiled
 layer with the same kernel running untiled from external memory and with
-an ideal run with all its data in the DTCM, on the SoC simulation with an
+a run with all its data in the DTCM, on the SoC simulation with an
 HBM latency model. Pointwise layers come within 9 to 29\% of the
 all-in-DTCM ceiling and run 6 to 10$\times$ faster than untiled. The
 overhead shrinks as layers grow, because the first, unhidden copy is a
 smaller share. Depthwise layers gain less since the depthwise kernel keeps the
 INT32 accumulators of a whole tile, which fills the budget. As a result, layers 6 and
 13 get 1-row single-buffered tiles that wait on each input copy (layer 13
-spends 438\,k of its 747\,k cycles waiting), and layer 1, where the fast inner
+spends 438\,k of its 747\,k cycles waiting), whereas layer 1, where the fast inner
 kernel runs inside each tile, ultimately comes within 5.5\% of the ceiling.
 
 \begin{table}[t]

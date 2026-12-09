@@ -26,7 +26,7 @@ route, out of context on the VU47P with a 20~ns (50~MHz) clock.
     2   & +4,129  & +162    & $-$8 & 0 & 0  & +0.743 & +0.009 & +0.029 \\
     1+2 & +5,792  & +463    & $-$8 & 0 & 0  & +0.901 & +0.010 & +0.024 \\
     5   & +195,576 & +31,939 & +448 & 0 & +32 & +1.186 & +0.010 & +0.098 \\
-    All & +201,312 & +32,197 & +440 & 0 & +32 & +1.762 & +0.010 & +0.105 \\
+    Ideal & +201,312 & +32,197 & +440 & 0 & +32 & +1.762 & +0.010 & +0.105 \\
     \bottomrule
   \end{tabular*}
 \end{table*}
@@ -52,15 +52,16 @@ logic. In configuration~5 it runs from the scalar load/store unit into a
 vector reservation station, with 1.186~ns of slack; no path in the matrix
 engine limits timing. In the MAC units, where ideas~1 and~2 add logic,
 the worst path keeps 8.2~ns of slack in B, 8.4~ns with idea~1, 6.1~ns
-with idea~2, and 7.6~ns with both. This shows us that idea~2 costs about 2~ns, 
-and every configuration keeps more than 6~ns of the 20~ns period.
+with idea~2, and 7.6~ns with both. Idea 2 therefore costs about 2 ns 
+in the MAC units, and every configuration keeps more than 6~ns of the 
+20~ns period.
 
 \paragraph{Power.} The vectorless estimate is dominated by static power,
 3.30~W of 4.20 to 4.23~W in the vector configurations, and ideas~1 and~2
 change dynamic power by at most 0.029~W. The matrix engine adds 0.094~W of
-dynamic power, for 4.295~W in total, and All, with both instructions on
+dynamic power, for 4.295~W in total, and Ideal, with both instructions on
 top of it, reaches 4.302~W. On F2 the Shell reports the FPGA's core-rail
-(Vccint) power only in whole watts, so both B's and All's images read 4~W, 
-indicating a difference below that resolution and in line with the 0.105~W estimate
-(Section~\ref{sec:results-f2}). Hence, the power figures here are Vivado's
+(Vccint) power only in whole watts, so with the core busy, both B's and Ideal's 
+images read 4~W, a difference below that resolution and in line with the 0.105~W 
+estimate (Section~\ref{sec:results-f2}). Hence, the power figures here are Vivado's
 estimates.
