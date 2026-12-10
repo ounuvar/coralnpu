@@ -61,6 +61,21 @@ void ConvPerChannelVme(const tflite::ConvParams &params, const ConvVmeWeights &w
                        const int8_t *input_data, const tflite::RuntimeShape &output_shape,
                        int8_t *output_data, void *scratch);
 
+#ifdef CORALNPU_VME_TILING
+struct VmeTilePlan;
+
+// Runs the DMA-staged DTCM-tiled VME pointwise path with an explicit DTCM
+// budget (at most kTileArenaBytes). Returns false if the layer is not a 1x1
+// stride-1 no-padding conv, does not fit `budget`, or a DMA copy fails.
+bool ConvPerChannelVmeTiledWithBudget(const tflite::ConvParams &params,
+                                      const ConvVmeWeights &weights,
+                                      const int32_t *output_multiplier,
+                                      const tflite::RuntimeShape &input_shape,
+                                      const int8_t *input_data,
+                                      const tflite::RuntimeShape &output_shape, int8_t *output_data,
+                                      uint32_t budget, VmeTilePlan *plan_out = nullptr);
+#endif  // CORALNPU_VME_TILING
+
 }  // namespace coralnpu_v2::opt::litert_micro::vme
 
 #endif  // SW_OPT_LITERT_MICRO_CONV_VME_H_

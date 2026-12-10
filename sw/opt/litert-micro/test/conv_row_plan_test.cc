@@ -136,5 +136,41 @@ TEST(RowLayout, ScratchGrowsWithRowsAndFitsInTheBudget) {
   EXPECT_GE(p.footprint, static_cast<uint32_t>(p.rows_per_tile) * 112 * 8 * 4);
 }
 
+TEST(PlanRows, MobileNetV1_1_0_AllDepthwiseLayersDoubleBufferInHighmem) {
+  // All 13 depthwise 3x3 layers of MobileNet v1 1.0 (224x224, INT8).
+  struct DwShape {
+    int in_h, in_w, out_h, out_w, d, stride, pad;
+  };
+  constexpr DwShape kShapes[] = {
+      {112, 112, 112, 112, 32, 1, 1},  // L1
+      {112, 112, 56, 56, 64, 2, 0},    // L3
+      {56, 56, 56, 56, 128, 1, 1},     // L5
+      {56, 56, 28, 28, 128, 2, 0},     // L7
+      {28, 28, 28, 28, 256, 1, 1},     // L9
+      {28, 28, 14, 14, 256, 2, 0},     // L11
+      {14, 14, 14, 14, 512, 1, 1},     // L13
+      {14, 14, 14, 14, 512, 1, 1},     // L15
+      {14, 14, 14, 14, 512, 1, 1},     // L17
+      {14, 14, 14, 14, 512, 1, 1},     // L19
+      {14, 14, 14, 14, 512, 1, 1},     // L21
+      {14, 14, 7, 7, 512, 2, 0},       // L23
+      {7, 7, 7, 7, 1024, 1, 1},        // L25
+  };
+  for (uint32_t budget : {256u * 1024u, 512u * 1024u}) {
+    for (const DwShape &s : kShapes) {
+      const RowGeom g = {s.in_h, s.in_w, s.d,      s.out_h, s.out_w, s.d,
+                         3,      3,      s.stride, s.pad,   9 * s.d, s.out_w * s.d * 4};
+      // At default 24 KiB none of these fit.
+      EXPECT_FALSE(PlanRows(g, 24u * 1024u).tiled);
+      // At 256 KiB and 512 KiB every layer fits double-buffered.
+      const RowPlan p = PlanRows(g, budget);
+      EXPECT_TRUE(p.tiled);
+      EXPECT_TRUE(p.double_buffer);
+      EXPECT_GE(p.rows_per_tile, 2);
+      EXPECT_LE(p.footprint, budget);
+    }
+  }
+}
+
 }  // namespace
 }  // namespace coralnpu_v2::opt::litert_micro

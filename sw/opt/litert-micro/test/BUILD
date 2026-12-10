@@ -580,6 +580,54 @@ cc_test(
     ],
 )
 
+# Host tests for the DMA-staged VME pointwise tile planner.
+cc_test(
+    name = "vme_tile_plan_test",
+    srcs = ["vme_tile_plan_test.cc"],
+    deps = [
+        "//sw/opt/litert-micro:vme_tile_plan",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+# DMA-staged VME pointwise conv versus reference on npusim (copies at Start and
+# at Wait).
+[
+    coralnpu_v2_binary(
+        name = "conv_vme_tiled_test" + variant,
+        srcs = ["conv_vme_tiled_test.cc"],
+        dtcm_size_kbytes = 1024,
+        itcm_size_kbytes = 1024,
+        deps = [
+            lib,
+            "//sw/opt/litert-micro:vme_tile_plan",
+            "@tflite_micro//tensorflow/lite/kernels/internal:reference_base",
+        ],
+    )
+    for variant, lib in [
+        ("", "//sw/opt/litert-micro:conv_vme_tiled_start"),
+        ("_wait", "//sw/opt/litert-micro:conv_vme_tiled_wait"),
+    ]
+]
+
+[
+    coralflow_test(
+        name = "conv_vme_tiled_sim_test" + variant,
+        srcs = ["conv_vme_tiled_test.py"],
+        elf = ":conv_vme_tiled_test%s.elf" % variant,
+        highmem = True,
+        main = "conv_vme_tiled_test.py",
+        targets = ["npusim"],
+        deps = [
+            "@bazel_tools//tools/python/runfiles",
+        ],
+    )
+    for variant in [
+        "",
+        "_wait",
+    ]
+]
+
 coralnpu_v2_binary(
     name = "conv_vme_test",
     srcs = ["conv_vme_test.cc"],

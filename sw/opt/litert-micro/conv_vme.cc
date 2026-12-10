@@ -16,10 +16,16 @@
 
 #include <riscv_vector.h>
 
+#include <algorithm>
 #include <cstdint>
 
 #include "sw/opt/litert-micro/accumulator_util.h"
 #include "sw/opt/litert-micro/vme_util.h"
+#ifdef CORALNPU_VME_TILING
+#include "sw/opt/litert-micro/dma_tile.h"
+#include "sw/opt/litert-micro/row_tiled_core.h"
+#include "sw/opt/litert-micro/vme_tile_plan.h"
+#endif  // CORALNPU_VME_TILING
 #include "tensorflow/lite/kernels/internal/common.h"
 
 namespace coralnpu_v2::opt::litert_micro::vme {
@@ -81,6 +87,321 @@ void GemmGroup(const int8_t *a_block, const int8_t *b_group, int k_padded, int r
   }
 }
 
+#ifdef CORALNPU_VME_TILING
+// Computes one output-channel chunk [0, cn) for a 16-pixel A block (first
+// `rows` columns active), writing requantized int8 outputs into `out_dst`
+// (`rows` x `cn`, row-major). All buffers live in DTCM.
+void ComputeVmeSubtile(const tflite::ConvParams &params, const int8_t *a_block,
+                       const int8_t *b_chunk, const int32_t *bias_chunk,
+                       const uint8_t *shift_left_chunk, const int32_t *mult_chunk,
+                       const uint8_t *shift_right_chunk, int k_padded, int cn, int rows,
+                       int32_t *accs, int8_t *out_dst) {
+  const int cn_padded = RoundUp(cn, kTileDim);
+  const int cn_blocks = cn_padded / kTileDim;
+  for (int blk = 0; blk < cn_blocks; blk += kMaxAccTiles) {
+    const int8_t *b_group = b_chunk + static_cast<size_t>(blk) * k_padded * kTileDim;
+    int32_t *accs_group   = accs + blk * kTileDim;
+    switch (cn_blocks - blk < kMaxAccTiles ? cn_blocks - blk : kMaxAccTiles) {
+      case 1:
+        GemmGroup<1>(a_block, b_group, k_padded, rows, accs_group, cn_padded);
+        break;
+      case 2:
+        GemmGroup<2>(a_block, b_group, k_padded, rows, accs_group, cn_padded);
+        break;
+      case 3:
+        GemmGroup<3>(a_block, b_group, k_padded, rows, accs_group, cn_padded);
+        break;
+      default:
+        GemmGroup<4>(a_block, b_group, k_padded, rows, accs_group, cn_padded);
+        break;
+    }
+  }
+  if (cn_padded != cn) {
+    for (int m = 1; m < rows; ++m) {
+      const int32_t *src = accs + m * cn_padded;
+      int32_t *dst       = accs + m * cn;
+      for (int c = 0; c < cn;) {
+        const size_t vl = __riscv_vsetvl_e32m8(cn - c);
+        __riscv_vse32_v_i32m8(dst + c, __riscv_vle32_v_i32m8(src + c, vl), vl);
+        c += vl;
+      }
+    }
+  }
+  PostprocessAcc(accs, bias_chunk, shift_left_chunk, mult_chunk, shift_right_chunk,
+                 params.output_offset, params.quantized_activation_min,
+                 params.quantized_activation_max, out_dst, rows, cn);
+}
+
+bool AddChunkWeights(CopyChain &c, const ConvVmeWeights &weights, const int32_t *output_multiplier,
+                     int n0, int cn, int8_t *b_dst, int32_t *bias_dst, int32_t *mult_dst,
+                     uint8_t *sl_dst, uint8_t *sr_dst) {
+  const int cn_blocks = RoundUp(cn, kTileDim) / kTileDim;
+  const uint32_t b_bytes =
+      static_cast<uint32_t>(cn_blocks) * static_cast<uint32_t>(weights.k_padded) * kTileDim;
+  // ConvVmePrepare allocates bias/shift_left/shift_right rounded up to 16 bytes
+  // and n0 is a multiple of 16, so RoundUp16 stays in-bounds and uses 16B beats.
+  const uint32_t bias_bytes  = RoundUp16(static_cast<uint32_t>(cn) * sizeof(int32_t));
+  const uint32_t shift_bytes = RoundUp16(static_cast<uint32_t>(cn));
+  // output_multiplier is caller-owned; copy its exact byte length.
+  const uint32_t mult_bytes = static_cast<uint32_t>(cn) * sizeof(int32_t);
+  bool ok                   = true;
+  ok &= c.Add(
+      weights.packed_filter + static_cast<size_t>(n0 / kTileDim) * weights.k_padded * kTileDim,
+      b_dst, b_bytes);
+  ok &= c.Add(weights.bias + n0, bias_dst, bias_bytes);
+  ok &= c.Add(output_multiplier + n0, mult_dst, mult_bytes);
+  ok &= c.Add(weights.shift_left + n0, sl_dst, shift_bytes);
+  ok &= c.Add(weights.shift_right + n0, sr_dst, shift_bytes);
+  return ok;
+}
+
+bool AddOutputSlice(CopyChain &c, const int8_t *out_src, int8_t *output_data, int output_depth,
+                    int p0, int np, int n0, int cn) {
+  int8_t *dst = output_data + static_cast<size_t>(p0) * output_depth + n0;
+  if (cn == output_depth || np == 1) {
+    return c.Add(out_src, dst, static_cast<uint32_t>(np) * static_cast<uint32_t>(cn));
+  }
+  return c.AddStrided(out_src, static_cast<uint32_t>(cn), dst, static_cast<uint32_t>(output_depth),
+                      static_cast<uint32_t>(cn), np);
+}
+
+bool RunVmeInputStationary(const VmeTilePlan &plan, const tflite::ConvParams &params,
+                           const ConvVmeWeights &weights, const int32_t *output_multiplier,
+                           int pixels, int input_depth, const int8_t *input_data,
+                           int8_t *output_data) {
+  const int output_depth = weights.n;
+  const int chunk        = plan.channel_chunk;
+  const int buffers      = plan.double_buffer ? 2 : 1;
+  const int num_ptiles   = (pixels + kTileDim - 1) / kTileDim;
+  const VmeInputStatLayout l =
+      VmeInputStatLayoutFor(pixels, input_depth, chunk, buffers, plan.num_chunks > 1);
+
+  uint8_t *const base = TileArena();
+  CopyChain c;
+  c.Init(base + l.chain, l.chain_capacity);
+  DrainOnExit drain(c);
+
+  int8_t *const in_buf       = reinterpret_cast<int8_t *>(base + l.in_buf);
+  int8_t *const a_blocks     = reinterpret_cast<int8_t *>(base + l.a_blocks);
+  int32_t *const accs        = reinterpret_cast<int32_t *>(base + l.accs);
+  int8_t *const b_buf[2]     = {reinterpret_cast<int8_t *>(base + l.b_buf[0]),
+                                reinterpret_cast<int8_t *>(base + l.b_buf[1])};
+  int32_t *const bias_buf[2] = {reinterpret_cast<int32_t *>(base + l.bias[0]),
+                                reinterpret_cast<int32_t *>(base + l.bias[1])};
+  int32_t *const mult_buf[2] = {reinterpret_cast<int32_t *>(base + l.mult[0]),
+                                reinterpret_cast<int32_t *>(base + l.mult[1])};
+  uint8_t *const sl_buf[2]   = {base + l.shift_left[0], base + l.shift_left[1]};
+  uint8_t *const sr_buf[2]   = {base + l.shift_right[0], base + l.shift_right[1]};
+  int8_t *const out_buf[2]   = {reinterpret_cast<int8_t *>(base + l.out_buf[0]),
+                                reinterpret_cast<int8_t *>(base + l.out_buf[1])};
+
+  // Prologue step 1: fetch all input pixels once into DTCM.
+  c.Clear();
+  if (!c.Add(input_data, in_buf,
+             static_cast<uint32_t>(pixels) * static_cast<uint32_t>(input_depth)) ||
+      !c.Run()) {
+    return false;
+  }
+
+  // Prologue step 2: fetch chunk 0 weights/params while pre-transposing in_buf
+  // into K-major 16-pixel A blocks in DTCM.
+  {
+    const int cn0 = std::min(chunk, output_depth);
+    c.Clear();
+    if (!AddChunkWeights(c, weights, output_multiplier, 0, cn0, b_buf[0], bias_buf[0], mult_buf[0],
+                         sl_buf[0], sr_buf[0])) {
+      return false;
+    }
+    c.Start();
+    for (int pt = 0; pt < num_ptiles; ++pt) {
+      const int p0   = pt * kTileDim;
+      const int rows = std::min(kTileDim, pixels - p0);
+      int8_t *ab     = a_blocks + static_cast<size_t>(pt) * weights.k_padded * kTileDim;
+      for (int m = 0; m < rows; ++m) {
+        ScatterColumn(ab, 0, m, in_buf + static_cast<size_t>(p0 + m) * input_depth, input_depth);
+      }
+    }
+    if (!c.Wait())
+      return false;
+  }
+
+  const auto compute_chunk = [&](int slot, int cn) {
+    for (int pt = 0; pt < num_ptiles; ++pt) {
+      const int p0     = pt * kTileDim;
+      const int rows   = std::min(kTileDim, pixels - p0);
+      const int8_t *ab = a_blocks + static_cast<size_t>(pt) * weights.k_padded * kTileDim;
+      ComputeVmeSubtile(params, ab, b_buf[slot], bias_buf[slot], sl_buf[slot], mult_buf[slot],
+                        sr_buf[slot], weights.k_padded, cn, rows, accs,
+                        out_buf[slot] + static_cast<size_t>(p0) * cn);
+    }
+  };
+
+  if (buffers == 2) {
+    for (int g = 0; g < plan.num_chunks; ++g) {
+      const int cur = g & 1;
+      const int nxt = cur ^ 1;
+      const int n0  = g * chunk;
+      const int cn  = std::min(chunk, output_depth - n0);
+      c.Clear();
+      bool ok = true;
+      if (g > 0) {
+        ok &= AddOutputSlice(c, out_buf[nxt], output_data, output_depth, 0, pixels, (g - 1) * chunk,
+                             chunk);
+      }
+      if (g + 1 < plan.num_chunks) {
+        const int next_n0 = (g + 1) * chunk;
+        const int next_cn = std::min(chunk, output_depth - next_n0);
+        ok &= AddChunkWeights(c, weights, output_multiplier, next_n0, next_cn, b_buf[nxt],
+                              bias_buf[nxt], mult_buf[nxt], sl_buf[nxt], sr_buf[nxt]);
+      }
+      if (!ok)
+        return false;
+      c.Start();
+      compute_chunk(cur, cn);
+      if (!c.Wait())
+        return false;
+    }
+    const int last_g  = plan.num_chunks - 1;
+    const int last_n0 = last_g * chunk;
+    const int last_cn = output_depth - last_n0;
+    c.Clear();
+    if (!AddOutputSlice(c, out_buf[last_g & 1], output_data, output_depth, 0, pixels, last_n0,
+                        last_cn) ||
+        !c.Run()) {
+      return false;
+    }
+  } else {
+    for (int g = 0; g < plan.num_chunks; ++g) {
+      const int n0 = g * chunk;
+      const int cn = std::min(chunk, output_depth - n0);
+      if (g > 0) {
+        c.Clear();
+        if (!AddChunkWeights(c, weights, output_multiplier, n0, cn, b_buf[0], bias_buf[0],
+                             mult_buf[0], sl_buf[0], sr_buf[0]) ||
+            !c.Run()) {
+          return false;
+        }
+      }
+      compute_chunk(0, cn);
+      c.Clear();
+      if (!AddOutputSlice(c, out_buf[0], output_data, output_depth, 0, pixels, n0, cn) ||
+          !c.Run()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool RunVmePixelTiled(const VmeTilePlan &plan, const tflite::ConvParams &params,
+                      const ConvVmeWeights &weights, const int32_t *output_multiplier, int pixels,
+                      int input_depth, const int8_t *input_data, int8_t *output_data) {
+  const int output_depth = weights.n;
+  const int chunk        = plan.channel_chunk;
+  const int tp           = plan.pixels_per_tile;
+  const int buffers      = plan.double_buffer ? 2 : 1;
+  const VmePixelTiledLayout l =
+      VmePixelTiledLayoutFor(input_depth, chunk, tp, buffers, plan.num_chunks > 1);
+
+  uint8_t *const base = TileArena();
+  CopyChain c;
+  c.Init(base + l.chain, l.chain_capacity);
+  DrainOnExit drain(c);
+
+  int8_t *const b_buf      = reinterpret_cast<int8_t *>(base + l.b_buf);
+  int32_t *const bias_buf  = reinterpret_cast<int32_t *>(base + l.bias);
+  int32_t *const mult_buf  = reinterpret_cast<int32_t *>(base + l.mult);
+  uint8_t *const sl_buf    = base + l.shift_left;
+  uint8_t *const sr_buf    = base + l.shift_right;
+  int8_t *const a_block    = reinterpret_cast<int8_t *>(base + l.a_block);
+  int32_t *const accs      = reinterpret_cast<int32_t *>(base + l.accs);
+  int8_t *const in_buf[2]  = {reinterpret_cast<int8_t *>(base + l.in_buf[0]),
+                              reinterpret_cast<int8_t *>(base + l.in_buf[1])};
+  int8_t *const out_buf[2] = {reinterpret_cast<int8_t *>(base + l.out_buf[0]),
+                              reinterpret_cast<int8_t *>(base + l.out_buf[1])};
+
+  const auto compute_tile = [&](int slot, int np, int cn) {
+    for (int sub = 0; sub < np; sub += kTileDim) {
+      const int rows = std::min(kTileDim, np - sub);
+      for (int m = 0; m < rows; ++m) {
+        ScatterColumn(a_block, 0, m, in_buf[slot] + static_cast<size_t>(sub + m) * input_depth,
+                      input_depth);
+      }
+      ComputeVmeSubtile(params, a_block, b_buf, bias_buf, sl_buf, mult_buf, sr_buf,
+                        weights.k_padded, cn, rows, accs,
+                        out_buf[slot] + static_cast<size_t>(sub) * cn);
+    }
+  };
+
+  for (int n0 = 0; n0 < output_depth; n0 += chunk) {
+    const int cn  = std::min(chunk, output_depth - n0);
+    const int np0 = std::min(tp, pixels);
+    c.Clear();
+    bool ok = AddChunkWeights(c, weights, output_multiplier, n0, cn, b_buf, bias_buf, mult_buf,
+                              sl_buf, sr_buf);
+    ok &= c.Add(input_data, in_buf[0],
+                static_cast<uint32_t>(np0) * static_cast<uint32_t>(input_depth));
+    if (!ok || !c.Run())
+      return false;
+
+    if (buffers == 2) {
+      for (int t = 0; t < plan.num_tiles; ++t) {
+        const int cur = t & 1;
+        const int nxt = cur ^ 1;
+        const int p0  = t * tp;
+        const int np  = std::min(tp, pixels - p0);
+        c.Clear();
+        bool tok = true;
+        if (t > 0) {
+          tok &=
+              AddOutputSlice(c, out_buf[nxt], output_data, output_depth, (t - 1) * tp, tp, n0, cn);
+        }
+        if (t + 1 < plan.num_tiles) {
+          const int next_p0 = (t + 1) * tp;
+          const int next_np = std::min(tp, pixels - next_p0);
+          tok &= c.Add(input_data + static_cast<size_t>(next_p0) * input_depth, in_buf[nxt],
+                       static_cast<uint32_t>(next_np) * static_cast<uint32_t>(input_depth));
+        }
+        if (!tok)
+          return false;
+        c.Start();
+        compute_tile(cur, np, cn);
+        if (!c.Wait())
+          return false;
+      }
+      const int last_t  = plan.num_tiles - 1;
+      const int last_p0 = last_t * tp;
+      const int last_np = pixels - last_p0;
+      c.Clear();
+      if (!AddOutputSlice(c, out_buf[last_t & 1], output_data, output_depth, last_p0, last_np, n0,
+                          cn) ||
+          !c.Run()) {
+        return false;
+      }
+    } else {
+      for (int t = 0; t < plan.num_tiles; ++t) {
+        const int p0 = t * tp;
+        const int np = std::min(tp, pixels - p0);
+        if (t > 0) {
+          c.Clear();
+          if (!c.Add(input_data + static_cast<size_t>(p0) * input_depth, in_buf[0],
+                     static_cast<uint32_t>(np) * static_cast<uint32_t>(input_depth)) ||
+              !c.Run()) {
+            return false;
+          }
+        }
+        compute_tile(0, np, cn);
+        c.Clear();
+        if (!AddOutputSlice(c, out_buf[0], output_data, output_depth, p0, np, n0, cn) || !c.Run()) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+#endif  // CORALNPU_VME_TILING
+
 }  // namespace
 
 size_t ConvVmePersistentBytes(const tflite::RuntimeShape &filter_shape) {
@@ -139,10 +460,58 @@ ConvVmeWeights ConvVmePrepare(const tflite::ConvParams &params, const int32_t *o
   return w;
 }
 
+#ifdef CORALNPU_VME_TILING
+bool ConvPerChannelVmeTiledWithBudget(const tflite::ConvParams &params,
+                                      const ConvVmeWeights &weights,
+                                      const int32_t *output_multiplier,
+                                      const tflite::RuntimeShape &input_shape,
+                                      const int8_t *input_data,
+                                      const tflite::RuntimeShape &output_shape, int8_t *output_data,
+                                      uint32_t budget, VmeTilePlan *plan_out) {
+  if (plan_out)
+    *plan_out = VmeTilePlan{};
+  if (budget > kTileArenaBytes || weights.filter_height != 1 || weights.filter_width != 1 ||
+      params.stride_height != 1 || params.stride_width != 1 || params.padding_values.height != 0 ||
+      params.padding_values.width != 0) {
+    return false;
+  }
+  const int batches       = input_shape.Dims(0);
+  const int input_height  = input_shape.Dims(1);
+  const int input_width   = input_shape.Dims(2);
+  const int input_depth   = input_shape.Dims(3);
+  const int output_height = output_shape.Dims(1);
+  const int output_width  = output_shape.Dims(2);
+  if (batches != output_shape.Dims(0) || input_height != output_height ||
+      input_width != output_width || weights.k != input_depth) {
+    return false;
+  }
+  const int pixels       = batches * output_height * output_width;
+  const VmeTilePlan plan = PlanVmePointwise(pixels, input_depth, weights.n, budget);
+  if (plan_out)
+    *plan_out = plan;
+  switch (plan.mode) {
+    case VmeTileMode::kInputStationary:
+      return RunVmeInputStationary(plan, params, weights, output_multiplier, pixels, input_depth,
+                                   input_data, output_data);
+    case VmeTileMode::kPixelTiled:
+      return RunVmePixelTiled(plan, params, weights, output_multiplier, pixels, input_depth,
+                              input_data, output_data);
+    default:
+      return false;
+  }
+}
+#endif  // CORALNPU_VME_TILING
+
 void ConvPerChannelVme(const tflite::ConvParams &params, const ConvVmeWeights &weights,
                        const int32_t *output_multiplier, const tflite::RuntimeShape &input_shape,
                        const int8_t *input_data, const tflite::RuntimeShape &output_shape,
                        int8_t *output_data, void *scratch) {
+#ifdef CORALNPU_VME_TILING
+  if (ConvPerChannelVmeTiledWithBudget(params, weights, output_multiplier, input_shape, input_data,
+                                       output_shape, output_data, kTileArenaBytes, nullptr)) {
+    return;
+  }
+#endif  // CORALNPU_VME_TILING
   const int batches       = input_shape.Dims(0);
   const int input_height  = input_shape.Dims(1);
   const int input_width   = input_shape.Dims(2);
