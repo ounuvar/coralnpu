@@ -1066,6 +1066,60 @@ coralflow_test(
     ],
 )
 
+# MobileNet v1 1.0 (224, INT8) on F2: weights (.ddr_data), tensor arena (.ddr_bss), and heap live
+# in external DDR4 (0x8000_0000). Separate from f2_mobilenet (0.25) so 0.25 targets are untouched.
+coralnpu_v2_binary(
+    name = "f2_mobilenet_1_0",
+    srcs = ["sw/f2_mobilenet_1_0.cc"],
+    dtcm_size_kbytes = 1024,
+    enable_vmem = False,
+    heap_location = "DDR",
+    heap_size = "16M",
+    itcm_size_kbytes = 1024,
+    stack_size_bytes = 16384,
+    deps = [
+        ":uart",
+        "//sw/opt/litert-micro:conv",
+        "//sw/opt/litert-micro:depthwise_conv",
+        "//sw/utils",
+        "//sw/utils:perf_counters",
+        "//tests/cocotb/tutorial/tfmicro:mobilenet_v1_1_0_224_int8_lib",
+        "@tflite_micro//tensorflow/lite/micro:micro_framework",
+        "@tflite_micro//tensorflow/lite/micro:op_resolvers",
+    ],
+)
+
+py_binary(
+    name = "run_f2_mobilenet_1_0",
+    srcs = ["f2/python/run_f2_mobilenet_1_0.py"],
+    data = [
+        ":f2_mobilenet_1_0.elf",
+        "//sw/utils/f2_loader",
+    ],
+    main = "f2/python/run_f2_mobilenet_1_0.py",
+    deps = [
+        ":f2_mobilenet_results",
+        "@bazel_tools//tools/python/runfiles",
+        requirement("pyelftools"),
+    ],
+)
+
+coralflow_test(
+    name = "f2_mobilenet_1_0_test",
+    size = "enormous",
+    srcs = ["f2/python/f2_mobilenet_1_0_test.py"],
+    elf = ":f2_mobilenet_1_0.elf",
+    highmem = True,
+    main = "f2/python/f2_mobilenet_1_0_test.py",
+    tags = ["manual"],
+    targets = ["npusim"],
+    deps = [
+        ":f2_mobilenet_results",
+        "@bazel_tools//tools/python/runfiles",
+        requirement("numpy"),
+    ],
+)
+
 [
     py_test(
         name = "cl_coralnpu_tb" + c["suffix"] + "_test",

@@ -45,6 +45,13 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+cc_library(
+    name = "mobilenet_v1_1_0_224_int8_lib",
+    srcs = ["mobilenet_v1_1_0_224_int8_cc"],
+    hdrs = ["mobilenet_v1_1_0_224_int8_h"],
+    visibility = ["//visibility:public"],
+)
+
 generate_cc_arrays(
     name = "mobilenet_v1_025_partial_layers_cc",
     src = "models/mobilenet_v1_025_partial_layers.tflite",
@@ -67,6 +74,19 @@ generate_cc_arrays(
     name = "mobilenet_v1_025_224_int8_dummy_h",
     src = "models/mobilenet_v1_0.25_224_int8_dummy.tflite",
     out = "mobilenet_v1_025_224_int8_dummy.h",
+)
+
+generate_cc_arrays(
+    name = "mobilenet_v1_1_0_224_int8_cc",
+    src = "models/mobilenet_v1_1_0_224_int8.tflite",
+    out = "mobilenet_v1_1_0_224_int8.cc",
+    section = "ddr_data",
+)
+
+generate_cc_arrays(
+    name = "mobilenet_v1_1_0_224_int8_h",
+    src = "models/mobilenet_v1_1_0_224_int8.tflite",
+    out = "mobilenet_v1_1_0_224_int8.h",
 )
 
 RUN_MOBILENET_TEST = [
