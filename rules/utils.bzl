@@ -112,9 +112,9 @@ def cc_embed_data(
 def generate_cc_arrays(name, src, out, tags = [], extdata = False, section = None):
     cmd = "$(location @tflite_micro//tensorflow/lite/micro/tools:generate_cc_arrays) $@"
     if section:
-        cmd += " $< && sed -i 's/const unsigned char/const unsigned char __attribute__((section(\".{}\"), aligned(16)))/' $@".format(section)
+        cmd += " $< && sed -i.bak 's/const unsigned char/const unsigned char __attribute__((section(\".{}\"), aligned(16)))/' $@ && rm -f $@.bak".format(section)
     elif extdata:
-        cmd += " $< && sed -i 's/const unsigned char/const unsigned char __attribute__((section(\".extdata\"), aligned(16)))/' $@"
+        cmd += " $< && sed -i.bak 's/const unsigned char/const unsigned char __attribute__((section(\".extdata\"), aligned(16)))/' $@ && rm -f $@.bak"
     else:
         cmd += " $<"
 
