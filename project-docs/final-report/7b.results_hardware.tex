@@ -2,25 +2,66 @@
 \label{sec:results-hw}
 % Owner: @Capheuss. Only the owner edits this file; send changes to them on #66.
 % Out-of-context flow on the VU47P at 50 MHz: fpga/ooc/README.md. Baseline numbers: #6.
+% Numbers: re-run of B, 1, 2, 1+2 and 5 without TB_SUPPORT at 124d7a1b (#17; logs/p17/ooc_notb).
+% #6, #8, #9 and #12 had TB_SUPPORT on; the routed area is the same within run-to-run variation.
 
-\begin{table}[t]
-  \caption{Resources added over the baseline and timing at 50~MHz (VU47P,
-  out of context).}
+Table~\ref{tab:area} gives each hardware configuration after place and
+route, out of context on the VU47P with a 20~ns (50~MHz) clock.
+
+\begin{table*}[t]
+  \caption{Resources and timing at 50~MHz after place and route (VU47P,
+    out of context, Vivado~2023.2.2). B gives totals; the other rows give
+    the change from B, except WNS and WHS, which are absolute. Power is
+    Vivado's vectorless estimate.}
   \label{tab:area}
   \small
-  \begin{tabular}{@{}lrrrrrr@{}}
+  % Source: #17, issuecomment-7494318092 (commit 124d7a1b). All (1+2+4+5 hardware =
+  % matrix with DOT4_ON REQUANT_ON) at 2faeb9f2, same HDL; logs/p17/ooc_all.
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
     \toprule
-    Config & LUT & FF & DSP & BRAM & URAM & WNS (ns) \\
+    Config & LUT & FF & DSP & BRAM & URAM & WNS (ns) & WHS (ns) & Power (W) \\
     \midrule
-    B   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    1   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    2   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    1+2 & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    3   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    5   & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
-    All & \tbd & \tbd & \tbd & \tbd & \tbd & \tbd \\
+    B   & 437,329 & 125,233 & 392 & 0 & 138 & +0.329 & +0.010 & 4.197 \\
+    1   & +860    & +24     & 0   & 0 & 0   & +0.132 & +0.010 & +0.009 \\
+    2   & +4,129  & +162    & $-$8 & 0 & 0  & +0.743 & +0.009 & +0.029 \\
+    1+2 & +5,792  & +463    & $-$8 & 0 & 0  & +0.901 & +0.010 & +0.024 \\
+    5   & +195,576 & +31,939 & +448 & 0 & +32 & +1.186 & +0.010 & +0.098 \\
+    Ideal & +201,312 & +32,197 & +440 & 0 & +32 & +1.762 & +0.010 & +0.105 \\
     \bottomrule
-  \end{tabular}
-\end{table}
+  \end{tabular*}
+\end{table*}
 
-\TODO{Power, and which paths limit timing.}
+\paragraph{The two instructions are cheap.} Ideas~1 and~2 reuse the
+existing multiply-accumulate units and add only the adders, shifts and
+muxes around them. Idea~1 adds 860 LUTs (0.2\%) and idea~2 adds 4,129
+(0.9\%); together they add 5,792 LUTs (1.3\%), fewer than 500
+flip-flops, and no DSPs or memory. Idea~2's 8 fewer DSPs come from Vivado
+mapping the multipliers differently, not from removed logic.
+
+\paragraph{The matrix engine is not.} It is by far the largest change as its
+processing elements add 448 DSPs, more than doubling the core's 392, and its
+tiles take 32 more URAMs. It adds 195,576 LUTs (+44.7\%) and 31,939
+flip-flops (+25.5\%), about 34 times the LUTs of ideas~1 and~2 together.
+
+\paragraph{Timing.} Every configuration routes and meets timing at
+50~MHz. In every vector configuration the worst setup path is in the
+scalar core or the SoC's control logic (the interrupt register, the scalar
+load/store unit or the debug module), not in the vector unit, so the
+changes in WNS between rows reflect placement rather than the ideas'
+logic. In configuration~5 it runs from the scalar load/store unit into a
+vector reservation station, with 1.186~ns of slack; no path in the matrix
+engine limits timing. In the MAC units, where ideas~1 and~2 add logic,
+the worst path keeps 8.2~ns of slack in B, 8.4~ns with idea~1, 6.1~ns
+with idea~2, and 7.6~ns with both. Idea 2 therefore costs about 2 ns 
+in the MAC units, and every configuration keeps more than 6~ns of the 
+20~ns period.
+
+\paragraph{Power.} The vectorless estimate is dominated by static power,
+3.30~W of 4.20 to 4.23~W in the vector configurations, and ideas~1 and~2
+change dynamic power by at most 0.029~W. The matrix engine adds 0.094~W of
+dynamic power, for 4.295~W in total, and Ideal, with both instructions on
+top of it, reaches 4.302~W. On F2 the Shell reports the FPGA's core-rail
+(Vccint) power only in whole watts, so with the core busy, both B's and Ideal's 
+images read 4~W, a difference below that resolution and in line with the 0.105~W 
+estimate (Section~\ref{sec:results-f2}). Hence, the power figures here are Vivado's
+estimates.

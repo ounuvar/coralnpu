@@ -4,6 +4,17 @@
 
 % Every number here must already be on its issue with the configuration and the commit.
 
+We report every configuration of Table~\ref{tab:configs} on the three axes
+of Section~\ref{sec:method}, except configuration~3, which was not built. Section~\ref{sec:results-sw} gives cycles,
+instructions and stalls from RTL simulation, against both B and S.
+Section~\ref{sec:results-hw} gives what each hardware change costs on the
+VU47P at 50~MHz, measured out of context so that the numbers isolate the
+core. Section~\ref{sec:results-f2} shows that each configuration builds
+inside the F2 Shell, meets timing there and runs MobileNet correctly, with
+the cycles measured on the FPGA; it is also where idea~4, which needs the
+DMA engine and real memory latency, is measured.
+Section~\ref{sec:results-discussion} weighs speedup against area.
+
 \input{7a.results_software}
 \input{7b.results_hardware}
 \input{7c.results_deployment}
