@@ -39,9 +39,6 @@ weights do not fit in the default memories; the tensor arena (1.13~MB) is
 still larger than the DTCM, so the full-model runs keep it in external
 memory.
 
-\TODO{Block diagram: front end, vector back end, matrix engine, LSU, ITCM/DTCM,
-external memory and DMA. Mark where ideas 1, 2, 4 and 5 sit.}
-
 \subsection{Quantized inference on Coral NPU}
 % Sources: sw/opt/litert-micro/, accumulator_util.h, conv.cc, depthwise_conv.cc.
 MobileNet v1~\cite{Howard:MobileNets:2017} is run with INT8 weights and
