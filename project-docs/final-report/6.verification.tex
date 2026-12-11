@@ -59,8 +59,12 @@ $-128$, which clamps every negative tie to $-128$. We kept
 \texttt{baseline-v0} as tagged and put the fix behind its own flag
 (\texttt{tflite\_ties}, about two vector instructions per block). With it
 on, every kernel matches TFLite on ties, and the tests use other output
-offsets. \TODO{Say which reported runs have \texttt{tflite\_ties} on: the
-\#12 engine table does; the \#59 stall runs and the \#8 cycles do not.}
+offsets. Of the timed runs, only the per-layer engine comparison
+(Table~\ref{tab:engine}) has the fix on. The full-model runs in
+Section~\ref{sec:results}, on RTL and on F2, are built without it: those
+with idea~2 match TFLite on ties anyway, because the instruction rounds
+as TFLite does, and the others round like upstream, which MobileNet never
+exposes (see below).
 
 \paragraph{Full model.} \texttt{mobilenet\_vs\_tflite\_test} runs the whole
 model through the TFLite Micro interpreter and, for every convolution and

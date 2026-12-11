@@ -13,7 +13,8 @@ FPU. Vector and matrix instructions are not executed in the front end: the
 scalar core decodes them only far enough to read scalar operands and then
 hands them to a decoupled back end through an 8-entry command queue.
 
-\paragraph{Vector unit.} The RVV~1.0 back end (Zve32x, VLEN~=~128~bits,
+\paragraph{Vector unit.} The RVV~1.0 back end (Zve32f in hardware, of
+which our kernels use only the integer subset, Zve32x; VLEN~=~128~bits,
 SEW of 8, 16 or 32, LMUL up to 8) is a separate SystemVerilog design. It
 expands instructions into micro-ops, renames them and issues them
 out of order to reservation stations in front of two ALUs, two

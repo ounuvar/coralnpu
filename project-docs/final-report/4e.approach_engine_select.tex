@@ -76,7 +76,7 @@ tensor arena in external memory, it cuts cycles by 23\% against S
 The rule was measured against the INT16 vector kernel. With idea~1 the
 vector unit gets faster on pointwise layers, and it beats the matrix engine
 on layers 5 and 7 as well, so the threshold has to be re-tuned for those
-builds (Section~\ref{sec:results-f2}).
+builds (Section~\ref{sec:results-sw}).
 
 \paragraph{Cost.} The matrix engine is the largest change in this project.
 Out of context on the VU47P at 50~MHz it adds 192\,k LUTs (+44\%), 32\,k
