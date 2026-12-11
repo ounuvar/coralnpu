@@ -120,6 +120,7 @@ scripts/f2_run.sh agfi-... f2_run_<commit>.tar.gz results/<commit>-vector
 - It loads the AFI on slot 0 and checks that it is loaded. Loading replaces whatever was on the slot.
 - It runs the smoke test with `f2_loader`. `f2_loader` maps BAR0 through sysfs, so it needs no AWS SDK (see [`README.md`](README.md#host-software-f2_loader)).
 - It then runs MobileNet with `run_f2_mobilenet`, which saves `run.log`, `f2_mnet.bin` and `report.txt`.
+- It saves the Shell's metrics before and after MobileNet (`fpga-describe-local-image -C`, then `-M`) as `power_idle.txt` and `power_mobilenet.txt`. They include the FPGA's Vccint power from the card's microcontroller: last, average and max, in whole watts. That covers the whole FPGA, Shell included, so it is a check on the chip, not a way to compare ideas, which differ by tens of milliwatts in the out-of-context estimates.
 - It stops at the first failure.
 
 ### Several configurations in one session
@@ -144,7 +145,13 @@ F2_RUN_NAME=dot4 fpga/f2/scripts/build_f2_artifacts.sh ~/f2/dot4 vector_dot4 \
   --//sw/opt/litert-micro:rvv_conv --//sw/opt/litert-micro:dot4 --//sw/utils:read_perf_counters
 ```
 
-Build the DCPs one at a time on the m7a: synthesis alone uses about 15 GB of its 30 GB of memory. Then run every configuration in one F2 session. The f2.6xlarge has one FPGA, so they run one after another on slot 0:
+Build the DCPs one at a time on the m7a: synthesis alone uses about 15 GB of its 30 GB of memory. `aws_build_dcps.sh` builds them in a row, about 2 h 15 min each, keeps each checkpoint and its reports in `~/coralnpu-f2/dcps/<commit>_<config>/`, and then shuts the instance down, which stops it. It first checks that the instance stops rather than terminates on shutdown. Check each build's timing before making its AFI:
+
+```bash
+tmux new -s dcps 'scripts/aws_build_dcps.sh cl_coralnpu_vector_<commit>.tar.gz cl_coralnpu_vector_dot4_<commit>.tar.gz ...'
+```
+
+Then run every configuration in one F2 session. The f2.6xlarge has one FPGA, so they run one after another on slot 0:
 
 ```bash
 cat > runs.txt <<'LIST'
@@ -157,8 +164,9 @@ F2_REPEAT_FIRST=1 scripts/f2_run_all.sh runs.txt results/
 ```
 
 - `f2_run_all.sh` runs `f2_run.sh` for each line into `results/<name>/`. A failed configuration does not stop the others.
-- It prints a summary of pass or fail, run time and the MobileNet cycles and instructions, and writes it to `results/summary.txt`.
+- It prints a summary of pass or fail, run time, the maximum Vccint power during MobileNet and the MobileNet cycles and instructions, and writes it to `results/summary.txt`.
 - With `F2_REPEAT_FIRST=1` it runs the first configuration again at the end, to check that nothing drifted during the session.
+- A fourth column `soak=<seconds>` adds a power soak to that line: after MobileNet passes, `f2_run.sh` runs the optimized model again for about that long (`run_f2_mobilenet --soak=N`, which repeats the timed pass instead of the checked one, each run checked against the first run's checksum) and reads the Vccint power every 2 s meanwhile (`power_soak.txt`, `power_soak_samples.txt`). It shows the FPGA's power with the core busy rather than mostly loading or idle. The readings are whole watts, so use it to compare the vector and matrix images, not ideas on the same image.
 
 Copy the results back (`scp -r`), then **stop the instance**. Switch it back to m7a.2xlarge before the next build.
 
