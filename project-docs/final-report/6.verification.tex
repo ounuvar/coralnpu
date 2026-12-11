@@ -79,19 +79,8 @@ Because the model's ReLU6 layers have an output zero point of $-128$, the
 full model never exercises a negative tie; the tile tests above, with other
 offsets, are the ones that do.
 
-\paragraph{Full suite and F2.} The repository's full test suite (every
-simulator, kernel, RTL and co-simulation test, about 260 targets) takes 5 to
-6 hours, so we ran it by hand on a Linux server rather than on every pull
-request. Its last run, after ideas~2 and~5, the tie-rounding fix and the
-stall counters had landed, passed 259 of 260 tests; the one failure is a
-file-locking problem of that server's network file system and passes
-elsewhere. Idea~1 landed later and was checked by its own tests: the golden
-test, both simulators, the RTL test, co-simulation of all seven encodings,
-and the vector arithmetic suite, whose only two failures (floating-point
-rounding tests) also fail without idea~1. The final check for every
-configuration is the F2 run (Section~\ref{sec:results-f2}): each one runs
-the whole model on the FPGA, gives the reference output, and matches
-TFLite's reference kernels on all 28 layers.
-% Sources: full suite #63 issuecomment-6806883030 (0028fedd, 259/260, library_test on NFS);
-% idea 1 tests #8 issuecomment-7367703832 and issuecomment-7383647698; F2 #17
-% issuecomment-7534081458.
+The final check for every configuration is the
+F2 run (Section~\ref{sec:results-f2}): each one runs the whole model on the
+FPGA, gives the reference output, and matches TFLite's reference kernels on
+all 28 layers.
+% Source: F2 #17 issuecomment-7534081458.

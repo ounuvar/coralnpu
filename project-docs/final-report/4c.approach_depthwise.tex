@@ -20,8 +20,8 @@ the depthwise layers are only 0.7\% of the cycles, because they are the
 only layers upstream already vectorized (Table~\ref{tab:profile}). Once
 the convolutions were fast they became more important: in the Ideal
 configuration on F2 the 13 depthwise layers take 6.90\,M of the
-38.34\,M cycles (18.0\%), at about half the MAC efficiency of the
-convolutions. Even a depthwise unit that made them free would speed
+38.34\,M cycles (18.0\%), at about a sixth of the convolutions' MAC
+rate. Even a depthwise unit that made them free would speed
 Ideal up by at most 38.34\,/\,(38.34 $-$ 6.90) = 1.22$\times$. That does
 not justify a new instruction or bus block, patches to both simulators,
 co-simulation and new FPGA images, so we built no unit and dropped
@@ -40,5 +40,4 @@ layer runs its interior on the generic path; and the interior kernel keeps
 the INT32 accumulators of the whole output patch, which limits how large
 a DMA tile can be. Strip-mining the accumulators by a few output rows
 would fix the second. Both would have needed a new flag, verification
-and another F2 session before the deadline, so they are left as future
-work (Section~\ref{sec:conclusion}).
+and another F2 session before the deadline, so we did not make them.

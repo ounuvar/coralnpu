@@ -39,8 +39,42 @@ weights do not fit in the default memories; the tensor arena (1.13~MB) is
 still larger than the DTCM, so the full-model runs keep it in external
 memory.
 
-\TODO{Block diagram: front end, vector back end, matrix engine, LSU, ITCM/DTCM,
-external memory and DMA. Mark where ideas 1, 2, 4 and 5 sit.}
+Figure~\ref{fig:block} shows how these parts connect and where our
+changes act.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[font=\scriptsize, >=stealth,
+      blk/.style={draw, rounded corners=1pt, align=center, inner sep=2pt,
+        minimum height=0.8cm},
+      idea/.style={blk, fill=gray!25, thick}]
+    \node[blk, minimum width=2.3cm] (sc) at (0,0) {Scalar core\\RV32IMF, 4-wide};
+    \node[idea, minimum width=1.5cm] (mac) at (3.9,0.45) {MAC units\\ideas 1, 2};
+    \node[blk, minimum width=1.5cm] (alu) at (5.5,0.45) {ALUs, permute,\\reduction};
+    \node[idea, minimum width=3.1cm] (vme) at (4.7,-0.5)
+      {Matrix engine (Zvt)\\idea 5: chosen per layer};
+    \node[draw, dashed, fit=(mac)(alu)(vme), inner sep=3pt,
+      label={[font=\scriptsize]above:Vector back end (RVV, VLEN 128)}] (be) {};
+    \draw[->] (sc.east) -- node[above]{8-entry} node[below]{queue} (sc.east -| be.west);
+    \node[blk, minimum width=7.5cm, minimum height=0.5cm] (lsu) at (2.6,-1.6)
+      {Load/store unit (128-bit)};
+    \node[blk, minimum width=2.3cm] (tcm) at (0,-2.8) {ITCM, DTCM};
+    \node[idea, minimum width=1.9cm] (dma) at (2.6,-2.8) {DMA engine\\idea 4};
+    \node[blk, minimum width=2.4cm] (ext) at (5.15,-2.8) {External memory\\(DDR4 on F2)};
+    \draw[<->] (sc.south) -- (sc.south |- lsu.north);
+    \draw[<->] (be.south) -- (be.south |- lsu.north);
+    \draw[<->] (lsu.south -| tcm) -- (tcm.north);
+    \draw[<->] (lsu.south -| ext) -- node[right]{AXI} (ext.north);
+    \draw[<->] (tcm) -- (dma);
+    \draw[<->] (dma) -- (ext);
+  \end{tikzpicture}
+  \caption{Coral NPU as used in this project. Shaded blocks are where the
+    changes act: ideas~1 and~2 in the vector MAC units, idea~4 in the DMA
+    engine that copies tiles between external memory and the DTCM, and
+    idea~5 as a per-layer choice between the vector unit and the matrix
+    engine.}
+  \label{fig:block}
+\end{figure}
 
 \subsection{Quantized inference on Coral NPU}
 % Sources: sw/opt/litert-micro/, accumulator_util.h, conv.cc, depthwise_conv.cc.

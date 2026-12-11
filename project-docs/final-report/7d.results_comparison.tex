@@ -52,7 +52,7 @@ gives 1.15$\times$ for nothing in area. Ideal is the fastest configuration
 (1.56$\times$), but only 4.0\% faster than 1+2, and it carries the matrix
 engine's area. If area matters, 1+2 is the better design point; Ideal is
 the right one only where the extra 4\% of cycles, and 2.1\% less
-energy, is worth a 45\% larger design.
+energy, is worth a $\sim$45\% larger design.
 
 \paragraph{Which changes combine.} Ideas~1 and~2 combine well because
 they cut different instructions: on F2, 28.1\% and 5.2\% would give 31.8\%
@@ -78,6 +78,5 @@ waits by 70\% against S on F2. For the whole model, however, neither compute nor
 bandwidth is the limit any more. In Ideal the convolutions are only
 26.5\% of the cycles; the operators with no optimized kernel and the
 interpreter take 55.5\%, the same 21.2\,M cycles as in every other
-configuration (Table~\ref{tab:split}). Further work on the convolution or
-depthwise layers can speed Ideal up by at most 1.8$\times$; the next gains
-are in those operators.
+configuration (Table~\ref{tab:split}). Even free convolution and depthwise layers would
+speed Ideal up by at most 1.8$\times$.

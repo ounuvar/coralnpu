@@ -34,20 +34,3 @@ layers about 10\% slower, and gains little when the dot-product
 instruction leaves less compute to hide the copies behind. On F2 the
 Shell reports core power only in whole watts, so power per idea rests on
 Vivado's estimate.
-
-\paragraph{Future work.} The 21.3\,M cycles outside the convolution and
-depthwise layers are now 55.5\% of Ideal and the same in every
-configuration. They cap any further convolution or depthwise work at
-about 1.8$\times$, so the next step is vector kernels for those
-operators, starting by folding the padding before each stride-2
-depthwise layer into the depthwise kernel. After that come the depthwise
-layers themselves (18.0\% of Ideal): leaving them untiled would recover
-about 1.7\%, and a strip-mined kernel or a depthwise unit would do more.
-Deeper double buffering, or overlapping copies across layers, would let
-tiling help builds with the dot-product instruction, where memory stalls
-are still 42.7\% of the cycles. The engine-choice threshold should be
-re-tuned for those builds, since the vector unit now also wins on layers 5
-and~7. Finally, the matrix images close timing with little margin
-(2~ps and 16~ps on F2), though in neither is the worst path in the core;
-a register stage on the reset path that limits the idea~5 image would
-add some.
