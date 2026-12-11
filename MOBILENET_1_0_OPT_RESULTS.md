@@ -28,7 +28,8 @@ Real-hardware AWS `f2.6xlarge` (VU47P at 50 MHz) measurements of our pure-softwa
 | **`Ideal-opt`** | `Ideal` (`agfi-09a5...`) | 80,375,767 | 1.61 s | 17.22x | 7.26x | 2.77x | 37,204,778 | 58.6% | 17.96 M (22.3%) | PASS (`0x24b584fd`) |
 | **`Ideal-opt-glue`** | `Ideal` (`agfi-09a5...`) | 53,836,803 | 1.08 s | 25.71x | 10.84x | 4.13x | 30,104,282 | 54.5% | 4.41 M (8.2%) | PASS (`0x24b584fd`) |
 | **`Ideal-opt-conv0`** | `Ideal` (`agfi-09a5...`) | 47,098,524 | 0.94 s | 29.39x | 12.39x | 4.72x | 26,355,646 | 53.1% | 4.43 M (9.4%) | PASS (`0x24b584fd`) |
-| **`Ideal-opt-conv0-qmacc` (v3)** | `qmacc` (`agfi-0613...`) | **43,164,435** | **0.86 s** | **32.07x** | **13.52x** | **5.15x** | **22,882,642** | **57.2%** | **5.02 M (11.6%)** | PASS (`0x24b584fd`) |
+| `Ideal-opt-conv0-qmacc` (v3) | `qmacc` (`agfi-0613...`) | 43,164,435 | 0.86 s | 32.07x | 13.52x | 5.15x | 22,882,642 | 57.2% | 5.02 M (11.6%) | PASS (`0x24b584fd`) |
+| **`Ideal-opt-conv0-qmacc-pw-blk22`** | `qmacc` (`agfi-0613...`) | **42,140,496** | **0.84 s** | **32.85x** | **13.85x** | **5.28x** | **20,459,790** | **59.4%** | **5.18 M (12.3%)** | PASS (`0x24b584fd`) |
 
 Shell Vccint power read `4 W` avg / `4 W` max on both `Ideal-dw-tile` and `Ideal-opt`.
 
@@ -43,6 +44,27 @@ Shell Vccint power read `4 W` avg / `4 W` max on both `Ideal-dw-tile` and `Ideal
 | `Ideal-opt-glue` | 12.47 M (23.2%) | 16.53 M (30.7%) | 22.92 M (42.6%) | 1.92 M (3.6%) | 53.84 M |
 | `Ideal-opt-conv0` | 5.72 M (12.1%) | 16.53 M (35.1%) | 22.93 M (48.7%) | 1.92 M (4.1%) | 47.10 M |
 | **`Ideal-opt-conv0-qmacc` (v3)** | **5.72 M (13.3%)** | **12.59 M (29.2%)** | **22.94 M (53.1%)** | **1.92 M (4.4%)** | **43.16 M** |
+
+## 2x2-Blocked Pointwise Kernel (`vme_pw_blk22`, branch `exp-mobilenet-1.0-pw`)
+
+`--//sw/opt/litert-micro:vme_pw_blk22` on top of qmacc v3, same bitstream (`agfi-0613694950e5a519c`), F2 run 2026-12-11 (ELF sha256 `7eb24a0b...`): **43.16 M -> 42.14 M cycles (0.86 s -> 0.84 s, -2.4%)**, bit-exact (`0x24b584fd`, 28 layers, 0 mismatches). Depthwise layers are cycle-identical to v3.
+
+| Layer | Shape (`HxW`, `Cin->Cout`) | qmacc v3 | `pw_blk22` | Change |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | `conv` 3x3 s2, `3->32` (unchanged code) | 5.720 M | 5.973 M | +4.4% |
+| 2 | `112x112`, `32->64` | 2.774 M | 2.838 M | +2.3% |
+| 4 | `56x56`, `64->128` | 1.529 M | 1.474 M | -3.6% |
+| 6 | `56x56`, `128->128` | 2.184 M | 2.053 M | -6.0% |
+| 8 | `28x28`, `128->256` | 1.026 M | 0.949 M | -7.4% |
+| 10 | `28x28`, `256->256` | 1.620 M | 1.469 M | -9.3% |
+| 12 | `14x14`, `256->512` | 0.885 M | 0.797 M | -9.9% |
+| 14-22 (x5) | `14x14`, `512->512` | 1.492 M each | 1.325 M each | -11.2% |
+| 24 | `7x7`, `512->1024` | 1.158 M | 1.154 M | -0.4% |
+| 26 | `7x7`, `1024->1024` | 2.170 M | 2.160 M | -0.5% |
+| 27 | `1x1`, `1024->1001` | 1.850 M | 1.857 M | +0.4% |
+| **Pointwise total** | 14 layers | **22.65 M** | **21.38 M** | **-5.6%** |
+
+Verilator (`conv_vme_layer_bench`, memcpy copies): L8 1.083 M -> 1.006 M (-7.1%), L12 0.920 M -> 0.831 M (-9.7%), identical outputs. Inner loop (`vme_pw_microbench`, cycles per K step): 67.8 -> 55.8.
 
 ## Selected Per-Layer Highlights (`Ideal` -> `Ideal-opt`)
 
