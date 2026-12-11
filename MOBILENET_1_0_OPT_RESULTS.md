@@ -4,6 +4,7 @@ Real-hardware AWS `f2.6xlarge` (VU47P at 50 MHz) measurements of our pure-softwa
 
 ## Headline Results
 
+- **`Ideal-opt-conv0-qmacc` (v3, custom `vqmacc.vv` RTL on `agfi-0613694950e5a519c`) hits 43.16 M cycles (0.86 s at 50 MHz)** — **652.0x faster than Stock Scalar Baseline `B`** (`28,143 M` cycles / `9.4 min`), **32.07x faster than Vectorized Baseline `S`**, and **1.31x faster across all 13 depthwise layers** (`16.53 M -> 12.59 M` cycles, up to **1.70x** on Layer 1 `2.70 M -> 1.59 M`), all bit-exact (`0x24b584fd`, 28 layers, 5,043,689 bytes, 0 mismatches).
 - **`Ideal-opt-conv0` hits 47.10 M cycles (0.94 s at 50 MHz — sub-second full-width MobileNet v1 1.0!)** — **29.39x faster than `S`**, **12.39x faster than `1+2`**, and **4.72x faster than untiled `Ideal`** (all bit-exact: checksum `0x24b584fd`, 28 conv/dw layers, 5,043,689 bytes checked, 0 `+1` ties, 0 mismatches).
 - **Target 4 (`Ideal-opt-conv0`, adds DTCM-staged Im2col + VME for `Conv0`):** Drops `Layer 0` (`3x3` s2) from `12.47 M` to **`5.72 M` cycles** (**2.18x** over `Ideal-opt-glue`, **10.44x** over `S`), cutting full-model cycles from `53.84 M` to **`47.10 M`**.
 - **`Ideal-opt-glue` hits 53.84 M cycles (1.08 s at 50 MHz)** — **25.71x faster than `S`**, **10.84x faster than `1+2`**, **4.13x faster than untiled `Ideal`**, and **1.49x faster than `Ideal-opt`**.
@@ -16,14 +17,18 @@ Real-hardware AWS `f2.6xlarge` (VU47P at 50 MHz) measurements of our pure-softwa
 
 | Config | AGFI | Cycles | Time (50 MHz) | vs. `S` | vs. `1+2` | vs. `Ideal` | Instructions | `memStall` | `extWait` | Verification |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `S` | `B` (`agfi-0778...`) | 1,384,094,699 | 27.68 s | 1.00x | 0.42x | 0.16x | 161,353,541 | 91.7% | 1,104.70 M (79.8%) | PASS (`0x24b584fd`) |
+| `B` (Scalar SW) | `B` (`agfi-0778...`) | 28,143,368,394 | 562.87 s (9.4 m) | 0.05x | 0.02x | 0.01x | 4,997,011,752 | — | — | PASS (`0x24b584fd`) |
+| `S` (Vectorized) | `B` (`agfi-0778...`) | 1,384,094,699 | 27.68 s | 1.00x | 0.42x | 0.16x | 161,353,541 | 91.7% | 1,104.70 M (79.8%) | PASS (`0x24b584fd`) |
+| `2` (`vrequant` only) | `1+2` (`agfi-02aa...`) | 1,369,108,263 | 27.38 s | 1.01x | 0.43x | 0.16x | 158,994,525 | 91.8% | 1,098.28 M (80.2%) | PASS (`0x24b584fd`) |
+| `1` (`vdot4a` only) | `1+2` (`agfi-02aa...`) | 591,809,092 | 11.84 s | 2.34x | 0.99x | 0.38x | 67,551,100 | — | — | PASS (`0x24b584fd`) |
 | `1+2` | `1+2` (`agfi-02aa...`) | 583,648,979 | 11.67 s | 2.37x | 1.00x | 0.38x | 65,257,130 | 92.9% | 482.98 M (82.8%) | PASS (`0x24b584fd`) |
 | `5` | `5` (`agfi-00e1...`) | 276,539,066 | 5.53 s | 5.01x | 2.11x | 0.80x | 37,788,849 | 87.5% | 213.45 M (77.2%) | PASS (`0x24b584fd`) |
 | `Ideal` | `Ideal` (`agfi-09a5...`) | 222,431,851 | 4.45 s | 6.22x | 2.62x | 1.00x | 36,092,012 | 85.5% | 166.27 M (74.8%) | PASS (`0x24b584fd`) |
 | **`Ideal-dw-tile`** | `Ideal` (`agfi-09a5...`) | **191,085,185** | **3.82 s** | **7.24x** | **3.05x** | **1.16x** | 36,733,732 | 82.0% | 129.96 M (68.0%) | PASS (`0x24b584fd`) |
 | **`Ideal-opt`** | `Ideal` (`agfi-09a5...`) | 80,375,767 | 1.61 s | 17.22x | 7.26x | 2.77x | 37,204,778 | 58.6% | 17.96 M (22.3%) | PASS (`0x24b584fd`) |
 | **`Ideal-opt-glue`** | `Ideal` (`agfi-09a5...`) | 53,836,803 | 1.08 s | 25.71x | 10.84x | 4.13x | 30,104,282 | 54.5% | 4.41 M (8.2%) | PASS (`0x24b584fd`) |
-| **`Ideal-opt-conv0`** | `Ideal` (`agfi-09a5...`) | **47,098,524** | **0.94 s** | **29.39x** | **12.39x** | **4.72x** | **26,355,646** | **53.1%** | **4.43 M (9.4%)** | PASS (`0x24b584fd`) |
+| **`Ideal-opt-conv0`** | `Ideal` (`agfi-09a5...`) | 47,098,524 | 0.94 s | 29.39x | 12.39x | 4.72x | 26,355,646 | 53.1% | 4.43 M (9.4%) | PASS (`0x24b584fd`) |
+| **`Ideal-opt-conv0-qmacc` (v3)** | `qmacc` (`agfi-0613...`) | **43,164,435** | **0.86 s** | **32.07x** | **13.52x** | **5.15x** | **22,882,642** | **57.2%** | **5.02 M (11.6%)** | PASS (`0x24b584fd`) |
 
 Shell Vccint power read `4 W` avg / `4 W` max on both `Ideal-dw-tile` and `Ideal-opt`.
 
@@ -36,7 +41,8 @@ Shell Vccint power read `4 W` avg / `4 W` max on both `Ideal-dw-tile` and `Ideal
 | `Ideal-dw-tile` | 12.47 M (6.5%) | 16.53 M (8.7%) | 133.40 M (69.8%) | 28.69 M (15.0%) | 191.09 M |
 | `Ideal-opt` | 12.47 M (15.5%) | 16.53 M (20.6%) | 22.87 M (28.5%) | 28.51 M (35.5%) | 80.38 M |
 | `Ideal-opt-glue` | 12.47 M (23.2%) | 16.53 M (30.7%) | 22.92 M (42.6%) | 1.92 M (3.6%) | 53.84 M |
-| **`Ideal-opt-conv0`** | **5.72 M (12.1%)** | **16.53 M (35.1%)** | **22.93 M (48.7%)** | **1.92 M (4.1%)** | **47.10 M** |
+| `Ideal-opt-conv0` | 5.72 M (12.1%) | 16.53 M (35.1%) | 22.93 M (48.7%) | 1.92 M (4.1%) | 47.10 M |
+| **`Ideal-opt-conv0-qmacc` (v3)** | **5.72 M (13.3%)** | **12.59 M (29.2%)** | **22.94 M (53.1%)** | **1.92 M (4.4%)** | **43.16 M** |
 
 ## Selected Per-Layer Highlights (`Ideal` -> `Ideal-opt`)
 
