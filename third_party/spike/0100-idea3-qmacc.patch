@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Orhan Unuvar <orhan.unuvar@utexas.edu>
+Date: Thu, 10 Dec 2026 21:35:00 -0600
+Subject: [PATCH] Add CoralNPU quad-widening INT8 MAC instruction (vqmacc.vv)
+
+Idea 3 (#10) in ounuvar/coralnpu. vqmacc.vv computes
+vd[i] += (int32_t)vs2[i] * (int32_t)vs1[i] (mod 2^32) with EEW_vd=32,
+EEW_vs2=EEW_vs1=8, requiring SEW=32 and LMUL in {1, 2, 4, 8}.
+---
+ disasm/disasm.cc        |  3 +++
+ riscv/encoding.h        |  3 +++
+ riscv/insns/vqmacc_vv.h | 13 +++++++++++++
+ riscv/riscv.mk.in       |  1 +
+ 4 files changed, 20 insertions(+)
+ create mode 100644 riscv/insns/vqmacc_vv.h
+
+diff --git a/disasm/disasm.cc b/disasm/disasm.cc
+index 5ff9c20..6aa1234 100644
+--- a/disasm/disasm.cc
++++ b/disasm/disasm.cc
+@@ -2035,6 +2035,9 @@ void disassembler_t::add_instructions(const isa_parser_t* isa, bool strict)
+     DISASM_OPIV_V___INSN(vrequant, 1);
+     DISASM_OPIV__X__INSN(vrqclamp, 1);
+ 
++    // CoralNPU quad-widening INT8 MAC (idea 3).
++    DISASM_OPIV_V___INSN(vqmacc, 1);
++
+     if (ext_enabled(EXT_ZVDOT4A)) {
+       DISASM_OPIV_VX__INSN(vdot4a,   0);
+       DISASM_OPIV_VX__INSN(vdot4au,  0);
+diff --git a/riscv/encoding.h b/riscv/encoding.h
+index ea8c1b2..fb92345 100644
+--- a/riscv/encoding.h
++++ b/riscv/encoding.h
+@@ -2977,6 +2977,8 @@
+ #define MASK_VREQUANT_VV 0xfc00707f
+ #define MATCH_VRQCLAMP_VX 0x44006057
+ #define MASK_VRQCLAMP_VX 0xfc00707f
++#define MATCH_VQMACC_VV 0xe4002057
++#define MASK_VQMACC_VV 0xfc00707f
+ #define MATCH_VDOT4A_VV 0xb0002057
+ #define MASK_VDOT4A_VV 0xfc00707f
+ #define MATCH_VDOT4A_VX 0xb0006057
+@@ -5694,6 +5696,7 @@ DECLARE_INSN(vdivu_vv, MATCH_VDIVU_VV, MASK_VDIVU_VV)
+ DECLARE_INSN(vdivu_vx, MATCH_VDIVU_VX, MASK_VDIVU_VX)
+ DECLARE_INSN(vrequant_vv, MATCH_VREQUANT_VV, MASK_VREQUANT_VV)
+ DECLARE_INSN(vrqclamp_vx, MATCH_VRQCLAMP_VX, MASK_VRQCLAMP_VX)
++DECLARE_INSN(vqmacc_vv, MATCH_VQMACC_VV, MASK_VQMACC_VV)
+ DECLARE_INSN(vdot4a_vv, MATCH_VDOT4A_VV, MASK_VDOT4A_VV)
+ DECLARE_INSN(vdot4a_vx, MATCH_VDOT4A_VX, MASK_VDOT4A_VX)
+ DECLARE_INSN(vdot4asu_vv, MATCH_VDOT4ASU_VV, MASK_VDOT4ASU_VV)
+diff --git a/riscv/insns/vqmacc_vv.h b/riscv/insns/vqmacc_vv.h
+new file mode 100644
+index 0000000..3333333
+--- /dev/null
++++ b/riscv/insns/vqmacc_vv.h
+@@ -0,0 +1,12 @@
++// vqmacc.vv vd, vs2, vs1: CoralNPU quad-widening INT8 MAC, idea 3 (#10).
++// vd[i] += (int32_t)vs2[i] * (int32_t)vs1[i] (mod 2^32), EEW_vd=32,
++// EEW_vs2=EEW_vs1=8. Golden model: sw/opt/litert-micro/qmacc_ref.h.
++require(P.VU.vsew == e32);
++require(P.VU.vflmul >= 1.0f);
++VI_LOOP_BASE
++  const int8_t a = P.VU.elt<int8_t>(rs2_num, i);
++  const int8_t b = P.VU.elt<int8_t>(rs1_num, i);
++  int32_t &vd = P.VU.elt<int32_t>(rd_num, i, true);
++  const int32_t prod = (int32_t)a * (int32_t)b;
++  vd = (int32_t)((uint32_t)vd + (uint32_t)prod);
++VI_LOOP_END
+diff --git a/riscv/riscv.mk.in b/riscv/riscv.mk.in
+index 1c5a44e..2d6b55f 100644
+--- a/riscv/riscv.mk.in
++++ b/riscv/riscv.mk.in
+@@ -491,6 +491,7 @@ riscv_insn_ext_k = \
+ riscv_insn_ext_v_alu_int = \
+ 	vrequant_vv \
+ 	vrqclamp_vx \
++	vqmacc_vv \
+ 	vaadd_vv \
+ 	vaaddu_vv \
+ 	vaadd_vx \
+-- 
+2.50.1

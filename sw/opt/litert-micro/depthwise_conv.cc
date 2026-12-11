@@ -352,6 +352,308 @@ int CenterEnd(int in, int pad, int f, int dilation, int stride) {
   const int q = n >= 0 ? n / stride : -((-n + stride - 1) / stride);  // floor(n / stride)
   return q + 1;
 }
+
+#if defined(CORALNPU_QMACC_DEPTHWISE) && defined(CORALNPU_FUSED_REQUANT)
+// Idea 3 (#10): 3x3 depthwise conv using vqmacc.vv (quad-widening signed
+// int8 x int8 -> int32 MAC at SEW=32, LMUL=4) + in-register vrequant/vrqclamp.
+//
+// Register map (all 32 vector registers used, zero accumulator spills to DTCM):
+//   v0..v3   : eff_bias[c] = bias[c] + input_offset * sum_{k=0..8} f_k[c] (e32m4)
+//   v4..v7   : acc (e32m4)
+//   v8..v11  : output_multiplier (e32m4)
+//   v12..v15 : output_shift = shift_left - shift_right (e32m4)
+//   v16..v24 : 9 filter taps f00..f22 (e8m1 each)
+//   v25..v30 : reused input columns (6 for stride_w=1, 3+3 for stride_w=2)
+//   v31      : scratch input load (e8m1)
+inline void QmaccBorderPixel(size_t vl, uint32_t clamp, const int8_t *p0, const int8_t *p1,
+                             const int8_t *p2, const int8_t *p3, const int8_t *p4, const int8_t *p5,
+                             const int8_t *p6, const int8_t *p7, const int8_t *p8,
+                             int8_t *out_ptr) {
+  asm volatile(
+      "vsetvli zero, %[vl], e32, m4, ta, ma\n"
+      "vmv4r.v v4, v0\n"
+      "vle8.v v31, (%[p0])\n"
+      ".insn r 0x57, 0x2, 0x73, x4, x16, x31\n"
+      "vle8.v v31, (%[p1])\n"
+      ".insn r 0x57, 0x2, 0x73, x4, x17, x31\n"
+      "vle8.v v31, (%[p2])\n"
+      ".insn r 0x57, 0x2, 0x73, x4, x18, x31\n"
+      "vle8.v v31, (%[p3])\n"
+      ".insn r 0x57, 0x2, 0x73, x4, x19, x31\n"
+      "vle8.v v31, (%[p4])\n"
+      ".insn r 0x57, 0x2, 0x73, x4, x20, x31\n"
+      "vle8.v v31, (%[p5])\n"
+      ".insn r 0x57, 0x2, 0x73, x4, x21, x31\n"
+      "vle8.v v31, (%[p6])\n"
+      ".insn r 0x57, 0x2, 0x73, x4, x22, x31\n"
+      "vle8.v v31, (%[p7])\n"
+      ".insn r 0x57, 0x2, 0x73, x4, x23, x31\n"
+      "vle8.v v31, (%[p8])\n"
+      ".insn r 0x57, 0x2, 0x73, x4, x24, x31\n"
+      ".insn r 0x57, 0x2, 0x27, x4, x12, x8\n"
+      ".insn r 0x57, 0x6, 0x23, x4, %[clamp], x4\n"
+      "vsetvli zero, %[vl], e16, m2, ta, ma\n"
+      "vnsrl.wi v4, v4, 0\n"
+      "vsetvli zero, %[vl], e8, m1, ta, ma\n"
+      "vnsrl.wi v4, v4, 0\n"
+      "vse8.v v4, (%[out])\n"
+      :
+      : [vl] "r"(vl), [clamp] "r"(clamp), [p0] "r"(p0), [p1] "r"(p1), [p2] "r"(p2), [p3] "r"(p3),
+        [p4] "r"(p4), [p5] "r"(p5), [p6] "r"(p6), [p7] "r"(p7), [p8] "r"(p8), [out] "r"(out_ptr)
+      : "v4", "v5", "v6", "v7", "v31", "memory");
+}
+
+void DepthwiseConv3x3Qmacc(const DepthwiseParams &params, const int32_t *output_multiplier,
+                           const uint8_t *shift_left, const uint8_t *shift_right,
+                           const RuntimeShape &in_shape, const int8_t *in_data,
+                           const int8_t *f_local, const int32_t *bias_local,
+                           const RuntimeShape &out_shape, int8_t *out_data, int out_y_top,
+                           int out_y_bottom, int out_x_left, int out_x_right) {
+  const int stride_w                 = params.stride_width;
+  const int stride_h                 = params.stride_height;
+  const int pad_w                    = params.padding_values.width;
+  const int pad_h                    = params.padding_values.height;
+  const int32_t input_offset         = params.input_offset;
+  const int32_t output_offset        = params.output_offset;
+  const int8_t output_activation_min = params.quantized_activation_min;
+  const int8_t output_activation_max = params.quantized_activation_max;
+
+  const int batches = MatchingDim(in_shape, 0, out_shape, 0);
+  const int in_h    = in_shape.Dims(1);
+  const int in_w    = in_shape.Dims(2);
+  const int in_d    = in_shape.Dims(3);
+  const int out_h   = out_shape.Dims(1);
+  const int out_w   = out_shape.Dims(2);
+  const int out_d   = out_shape.Dims(3);
+
+  const uint32_t clamp = (static_cast<uint32_t>(static_cast<uint8_t>(output_activation_max)) << 24) |
+                         (static_cast<uint32_t>(static_cast<uint8_t>(output_activation_min)) << 16) |
+                         (static_cast<uint32_t>(output_offset) & 0xffff);
+  const int8_t zp = static_cast<int8_t>(-input_offset);
+  int8_t zp_buf[16] __attribute__((aligned(16)));
+  for (int i = 0; i < 16; ++i) zp_buf[i] = zp;
+
+  int32_t eff_bias[16] __attribute__((aligned(16)));
+  int32_t shift_buf[16] __attribute__((aligned(16)));
+
+  const int in_row_stride  = in_w * in_d;
+  const int out_row_stride = out_w * out_d;
+
+  for (int batch = 0; batch < batches; ++batch) {
+    const int8_t *in_batch = in_data + batch * in_h * in_row_stride;
+    int8_t *out_batch      = out_data + batch * out_h * out_row_stride;
+
+    int ch = 0;
+    while (ch < out_d) {
+      const size_t vl = __riscv_vsetvl_e32m4(out_d - ch);
+      for (size_t i = 0; i < vl; ++i) {
+        const int c  = ch + static_cast<int>(i);
+        int32_t fsum = 0;
+        for (int k = 0; k < 9; ++k) {
+          fsum += static_cast<int32_t>(f_local[k * out_d + c]);
+        }
+        eff_bias[i]  = (bias_local ? bias_local[c] : 0) + input_offset * fsum;
+        shift_buf[i] = static_cast<int32_t>(shift_left[c]) - static_cast<int32_t>(shift_right[c]);
+      }
+
+      // Load channel-group constants: eff_bias (v0..v3), mult (v8..v11),
+      // shift (v12..v15), and 9 filter taps (v16..v24).
+      asm volatile(
+          "vsetvli zero, %[vl], e32, m4, ta, ma\n"
+          "vle32.v v0, (%[eb])\n"
+          "vle32.v v8, (%[mul])\n"
+          "vle32.v v12, (%[sh])\n"
+          "vle8.v v16, (%[f0])\n"
+          "vle8.v v17, (%[f1])\n"
+          "vle8.v v18, (%[f2])\n"
+          "vle8.v v19, (%[f3])\n"
+          "vle8.v v20, (%[f4])\n"
+          "vle8.v v21, (%[f5])\n"
+          "vle8.v v22, (%[f6])\n"
+          "vle8.v v23, (%[f7])\n"
+          "vle8.v v24, (%[f8])\n"
+          :
+          : [vl] "r"(vl), [eb] "r"(eff_bias), [mul] "r"(&output_multiplier[ch]),
+            [sh] "r"(shift_buf), [f0] "r"(&f_local[0 * out_d + ch]),
+            [f1] "r"(&f_local[1 * out_d + ch]), [f2] "r"(&f_local[2 * out_d + ch]),
+            [f3] "r"(&f_local[3 * out_d + ch]), [f4] "r"(&f_local[4 * out_d + ch]),
+            [f5] "r"(&f_local[5 * out_d + ch]), [f6] "r"(&f_local[6 * out_d + ch]),
+            [f7] "r"(&f_local[7 * out_d + ch]), [f8] "r"(&f_local[8 * out_d + ch])
+          : "v0", "v1", "v2", "v3", "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15", "v16",
+            "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "memory");
+
+      auto run_border = [&](int out_y, int out_x) {
+        const int iy0 = out_y * stride_h - pad_h;
+        const int ix0 = out_x * stride_w - pad_w;
+        const int8_t *ptrs[9];
+        for (int fy = 0; fy < 3; ++fy) {
+          const int iy = iy0 + fy;
+          const bool y_ok = (iy >= 0 && iy < in_h);
+          const int8_t *row_p = y_ok ? (in_batch + iy * in_row_stride + ch) : nullptr;
+          for (int fx = 0; fx < 3; ++fx) {
+            const int ix = ix0 + fx;
+            ptrs[fy * 3 + fx] = (y_ok && ix >= 0 && ix < in_w) ? (row_p + ix * in_d) : zp_buf;
+          }
+        }
+        QmaccBorderPixel(vl, clamp, ptrs[0], ptrs[1], ptrs[2], ptrs[3], ptrs[4], ptrs[5], ptrs[6],
+                         ptrs[7], ptrs[8], out_batch + out_y * out_row_stride + out_x * out_d + ch);
+      };
+
+      for (int out_y = 0; out_y < out_h; ++out_y) {
+        const bool y_interior = (out_y >= out_y_top && out_y < out_y_bottom);
+        if (!y_interior || out_x_left >= out_x_right) {
+          for (int out_x = 0; out_x < out_w; ++out_x) {
+            run_border(out_y, out_x);
+          }
+          continue;
+        }
+
+        // Left border
+        for (int out_x = 0; out_x < out_x_left; ++out_x) {
+          run_border(out_y, out_x);
+        }
+
+        // Interior [out_x_left, out_x_right)
+        const int in_y0       = out_y * stride_h - pad_h;
+        const int in_x_start  = out_x_left * stride_w - pad_w;
+        const int8_t *row0    = in_batch + (in_y0 + 0) * in_row_stride + in_x_start * in_d + ch;
+        const int8_t *row1    = in_batch + (in_y0 + 1) * in_row_stride + in_x_start * in_d + ch;
+        const int8_t *row2    = in_batch + (in_y0 + 2) * in_row_stride + in_x_start * in_d + ch;
+        int8_t *out_ptr       = out_batch + out_y * out_row_stride + out_x_left * out_d + ch;
+        const int interior_w  = out_x_right - out_x_left;
+
+        if (stride_w == 1) {
+          // Preload columns 0 and 1 of all 3 rows into v25..v30.
+          asm volatile(
+              "vsetvli zero, %[vl], e32, m4, ta, ma\n"
+              "vle8.v v25, (%[r00])\n"
+              "vle8.v v26, (%[r01])\n"
+              "vle8.v v27, (%[r10])\n"
+              "vle8.v v28, (%[r11])\n"
+              "vle8.v v29, (%[r20])\n"
+              "vle8.v v30, (%[r21])\n"
+              :
+              : [vl] "r"(vl), [r00] "r"(row0), [r01] "r"(row0 + in_d), [r10] "r"(row1),
+                [r11] "r"(row1 + in_d), [r20] "r"(row2), [r21] "r"(row2 + in_d)
+              : "v25", "v26", "v27", "v28", "v29", "v30", "memory");
+          const int8_t *p0 = row0 + 2 * in_d;
+          const int8_t *p1 = row1 + 2 * in_d;
+          const int8_t *p2 = row2 + 2 * in_d;
+          for (int k = 0; k < interior_w; ++k) {
+            asm volatile(
+                "vsetvli zero, %[vl], e32, m4, ta, ma\n"
+                "vmv4r.v v4, v0\n"
+                // Row 0
+                "vle8.v v31, (%[p0])\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x16, x25\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x17, x26\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x18, x31\n"
+                "vmv1r.v v25, v26\n"
+                "vmv1r.v v26, v31\n"
+                // Row 1
+                "vle8.v v31, (%[p1])\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x19, x27\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x20, x28\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x21, x31\n"
+                "vmv1r.v v27, v28\n"
+                "vmv1r.v v28, v31\n"
+                // Row 2
+                "vle8.v v31, (%[p2])\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x22, x29\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x23, x30\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x24, x31\n"
+                "vmv1r.v v29, v30\n"
+                "vmv1r.v v30, v31\n"
+                // In-register requantize & store
+                ".insn r 0x57, 0x2, 0x27, x4, x12, x8\n"
+                ".insn r 0x57, 0x6, 0x23, x4, %[clamp], x4\n"
+                "vsetvli zero, %[vl], e16, m2, ta, ma\n"
+                "vnsrl.wi v4, v4, 0\n"
+                "vsetvli zero, %[vl], e8, m1, ta, ma\n"
+                "vnsrl.wi v4, v4, 0\n"
+                "vse8.v v4, (%[out])\n"
+                :
+                : [vl] "r"(vl), [p0] "r"(p0), [p1] "r"(p1), [p2] "r"(p2), [clamp] "r"(clamp),
+                  [out] "r"(out_ptr)
+                : "v4", "v5", "v6", "v7", "v25", "v26", "v27", "v28", "v29", "v30", "v31",
+                  "memory");
+            p0 += in_d;
+            p1 += in_d;
+            p2 += in_d;
+            out_ptr += out_d;
+          }
+        } else {
+          // stride_w == 2: preload column 0 of all 3 rows into v25, v27, v29;
+          // column 2 of each pixel becomes column 0 of the next pixel.
+          asm volatile(
+              "vsetvli zero, %[vl], e32, m4, ta, ma\n"
+              "vle8.v v25, (%[r00])\n"
+              "vle8.v v27, (%[r10])\n"
+              "vle8.v v29, (%[r20])\n"
+              :
+              : [vl] "r"(vl), [r00] "r"(row0), [r10] "r"(row1), [r20] "r"(row2)
+              : "v25", "v27", "v29", "memory");
+          const int8_t *p0 = row0 + in_d;
+          const int8_t *p1 = row1 + in_d;
+          const int8_t *p2 = row2 + in_d;
+          const int step2  = 2 * in_d;
+          for (int k = 0; k < interior_w; ++k) {
+            asm volatile(
+                "vsetvli zero, %[vl], e32, m4, ta, ma\n"
+                "vmv4r.v v4, v0\n"
+                // Row 0
+                "vle8.v v26, (%[p01])\n"
+                "vle8.v v31, (%[p02])\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x16, x25\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x17, x26\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x18, x31\n"
+                "vmv1r.v v25, v31\n"
+                // Row 1
+                "vle8.v v28, (%[p11])\n"
+                "vle8.v v31, (%[p12])\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x19, x27\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x20, x28\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x21, x31\n"
+                "vmv1r.v v27, v31\n"
+                // Row 2
+                "vle8.v v30, (%[p21])\n"
+                "vle8.v v31, (%[p22])\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x22, x29\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x23, x30\n"
+                ".insn r 0x57, 0x2, 0x73, x4, x24, x31\n"
+                "vmv1r.v v29, v31\n"
+                // In-register requantize & store
+                ".insn r 0x57, 0x2, 0x27, x4, x12, x8\n"
+                ".insn r 0x57, 0x6, 0x23, x4, %[clamp], x4\n"
+                "vsetvli zero, %[vl], e16, m2, ta, ma\n"
+                "vnsrl.wi v4, v4, 0\n"
+                "vsetvli zero, %[vl], e8, m1, ta, ma\n"
+                "vnsrl.wi v4, v4, 0\n"
+                "vse8.v v4, (%[out])\n"
+                :
+                : [vl] "r"(vl), [p01] "r"(p0), [p02] "r"(p0 + in_d), [p11] "r"(p1),
+                  [p12] "r"(p1 + in_d), [p21] "r"(p2), [p22] "r"(p2 + in_d), [clamp] "r"(clamp),
+                  [out] "r"(out_ptr)
+                : "v4", "v5", "v6", "v7", "v25", "v26", "v27", "v28", "v29", "v30", "v31",
+                  "memory");
+            p0 += step2;
+            p1 += step2;
+            p2 += step2;
+            out_ptr += out_d;
+          }
+        }
+
+        // Right border
+        for (int out_x = out_x_right; out_x < out_w; ++out_x) {
+          run_border(out_y, out_x);
+        }
+      }
+
+      ch += static_cast<int>(vl);
+    }
+  }
+}
+#endif  // defined(CORALNPU_QMACC_DEPTHWISE) && defined(CORALNPU_FUSED_REQUANT)
 }  // namespace
 
 // The untiled kernel. With `pre_left` and `pre_right` (the shifts already split for vectorization)
@@ -435,6 +737,21 @@ static void DepthwiseConvPerChannelUntiled(
                              out_x_left, out_w);
   }
 
+#if defined(CORALNPU_QMACC_DEPTHWISE) && defined(CORALNPU_FUSED_REQUANT)
+  if (f_h == 3 && f_w == 3 && dilation_h == 1 && dilation_w == 1 && depth_multiplier == 1 &&
+      (stride_w == 1 || stride_w == 2) && params.input_offset >= -127 &&
+      params.input_offset <= 128) {
+    const int q_y_bottom =
+        std::clamp(CenterEnd(in_shape.Dims(1), pad_h, f_h, dilation_h, stride_h), out_y_top, out_h);
+    const int q_x_right = std::clamp(CenterEnd(in_shape.Dims(2), pad_w, f_w, dilation_w, stride_w),
+                                     out_x_left, out_w);
+    DepthwiseConv3x3Qmacc(params, output_multiplier, shift_left_p, shift_right_p, in_shape, in_data,
+                          f_local, bias_local, out_shape, out_data, out_y_top, q_y_bottom,
+                          out_x_left, q_x_right);
+    return;
+  }
+#endif  // defined(CORALNPU_QMACC_DEPTHWISE) && defined(CORALNPU_FUSED_REQUANT)
+
   // Top
   DepthwiseConvPerChannelPatch(params, output_multiplier, shift_left_p, shift_right_p, in_shape,
                                in_data, f_shape, f_local, bias_shape, bias_local, out_shape,
@@ -494,7 +811,14 @@ bool DepthwiseRowGeom(const DepthwiseParams &params, const RuntimeShape &in_shap
   g.stride_h          = params.stride_height;
   g.pad_h             = params.padding_values.height;
   g.filter_bytes      = g.fh * g.fw * g.out_d;
+#if defined(CORALNPU_QMACC_DEPTHWISE) && defined(CORALNPU_FUSED_REQUANT)
+  const bool uses_qmacc = (g.fh == 3 && g.fw == 3 && params.depth_multiplier == 1 &&
+                           (params.stride_width == 1 || params.stride_width == 2) &&
+                           params.input_offset >= -127 && params.input_offset <= 128);
+  g.scratch_row_bytes = uses_qmacc ? 0 : (g.out_w * g.out_d * static_cast<int>(sizeof(int32_t)));
+#else
   g.scratch_row_bytes = g.out_w * g.out_d * static_cast<int>(sizeof(int32_t));
+#endif
   if (in_shape.Dims(0) != out_shape.Dims(0) || f_shape.Dims(0) != 1 || f_shape.Dims(3) != g.out_d ||
       g.out_d != g.in_d * params.depth_multiplier || g.stride_h < 1 || g.pad_h < 0 || g.in_h < 1) {
     return false;

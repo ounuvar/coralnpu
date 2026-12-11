@@ -972,6 +972,53 @@ chisel_cc_library(
     vopts = VME_CORE_MINI_AXI_VOPTS + ["-DDOT4_ON"],
 )
 
+# Idea 3 (#10): quad-widening signed INT8xINT8->INT32 MAC (vqmacc.vv) in the
+# RVV backend. Separate targets so every existing core stays byte-identical.
+chisel_cc_library(
+    name = "rvv_core_mini_qmacc_axi_cc_library",
+    chisel_lib = ":coralnpu",
+    emit_class = "coralnpu.EmitCore",
+    extra_outs = [
+        "VRvvCoreMiniQmaccAxi_parameters.h",
+        "RvvCoreMiniQmaccAxi.zip",
+    ],
+    gen_flags = [
+        "--moduleName=RvvCoreMiniQmacc",
+        "--itcmSizeKBytes=8",
+        "--dtcmSizeKBytes=32",
+        "--enableQmacc=True",
+    ] + RVV_CORE_MINI_AXI_COMMON_GEN_FLAGS,
+    module_name = "RvvCoreMiniQmaccAxi",
+    verilog_file_path = "RvvCoreMiniQmaccAxi.sv",
+    vopts = RVV_CORE_MINI_AXI_VOPTS + ["-DQMACC_ON"],
+)
+
+chisel_cc_library(
+    name = "vme_core_mini_qmacc_highmem_axi_cc_library",
+    chisel_lib = ":coralnpu",
+    emit_class = "coralnpu.EmitCore",
+    extra_outs = [
+        "VVmeCoreMiniQmaccHighmemAxi_parameters.h",
+        "VmeCoreMiniQmaccHighmemAxi.zip",
+    ],
+    gen_flags = [
+        "--moduleName=VmeCoreMiniQmacc",
+        "--itcmSizeKBytes=1024",
+        "--dtcmSizeKBytes=1024",
+        "--enableDot4=True",
+        "--enableRequant=True",
+        "--enableQmacc=True",
+    ] + VME_CORE_MINI_AXI_COMMON_GEN_FLAGS,
+    module_name = "VmeCoreMiniQmaccHighmemAxi",
+    tags = ["manual"],
+    verilog_file_path = "VmeCoreMiniQmaccHighmemAxi.sv",
+    vopts = VME_CORE_MINI_AXI_VOPTS + [
+        "-DDOT4_ON",
+        "-DREQUANT_ON",
+        "-DQMACC_ON",
+    ],
+)
+
 # Verification core (debug ports for UVM co-simulation) with the matrix engine
 # and the dot-product instructions (#8, step 6).
 chisel_cc_library(

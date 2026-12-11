@@ -135,6 +135,10 @@ parameters:
     datatype: bool
     description: "Idea 2: fused requantization instruction (#9)"
     paramtype: vlogdefine
+  QMACC_ON:
+    datatype: bool
+    description: "Idea 3: quad-widening INT8 MAC instruction (vqmacc.vv, #10)"
+    paramtype: vlogdefine
 
 targets:
   default: &default_target
@@ -164,6 +168,7 @@ targets:
       - ZVTBF16FMM_ON
       - DOT4_ON
       - REQUANT_ON
+      - QMACC_ON
     tools:
       vivado:
         part: "xcvu47p-fsvh2892-2-e"
@@ -185,6 +190,7 @@ targets:
       - ZVTBF16FMM_ON
       - DOT4_ON
       - REQUANT_ON
+      - QMACC_ON
     tools:
       verilator:
         mode: binary

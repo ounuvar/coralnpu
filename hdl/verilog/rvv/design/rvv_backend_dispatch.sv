@@ -427,7 +427,11 @@ module rvv_backend_dispatch
             assign rs_dp2mul[i].vs2_eew         = uop_uop2dp[i].vs2_eew;
             assign rs_dp2mul[i].vs3_data        = uop_operand[i].vd;
             assign rs_dp2mul[i].vs3_data_valid  = uop_uop2dp[i].vs3_valid;
+`ifdef QMACC_ON
+            assign rs_dp2mul[i].uop_index       = uop_uop2dp[i].uop_index[1:0];
+`else
             assign rs_dp2mul[i].uop_index       = uop_uop2dp[i].uop_index[0];
+`endif
 
           // DIV RS
           `ifdef TB_SUPPORT

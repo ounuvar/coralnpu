@@ -359,6 +359,9 @@ module rvv_backend_decode_unit_ari_de2
           VDOT4A,
           VDOT4AUS,
 `endif
+`ifdef QMACC_ON
+          VQMACC,
+`endif
           VMACC,
           VNMSAC,
           VMADD,
@@ -683,6 +686,9 @@ module rvv_backend_decode_unit_ari_de2
             VDOT4ASU,
             VDOT4A,
             VDOT4AUS,
+`endif
+`ifdef QMACC_ON
+            VQMACC,
 `endif
             VMACC,
             VNMSAC,
@@ -1253,6 +1259,9 @@ module rvv_backend_decode_unit_ari_de2
             VDOT4A,
             VDOT4AUS,
 `endif
+`ifdef QMACC_ON
+            VQMACC,
+`endif
             VMACC,
             VNMSAC,
             VMADD,
@@ -1485,6 +1494,9 @@ module rvv_backend_decode_unit_ari_de2
             VDOT4A,
             VDOT4AUS,
 `endif
+`ifdef QMACC_ON
+            VQMACC,
+`endif
             VMACC,
             VNMSAC,
             VMADD,
@@ -1655,6 +1667,13 @@ module rvv_backend_decode_unit_ari_de2
               vs1_offset[i] = {1'b0, uop_index_current[i][`UOP_INDEX_WIDTH_ALU-1:1]};
               vs1_valid[i]  = 1'b1;        
             end
+
+`ifdef QMACC_ON
+            VQMACC: begin
+              vs1_offset[i] = {2'b0, uop_index_current[i][`UOP_INDEX_WIDTH_ALU-1:2]};
+              vs1_valid[i]  = 1'b1;
+            end
+`endif
 
             VMUL,
             VMULH,
@@ -1887,6 +1906,13 @@ module rvv_backend_decode_unit_ari_de2
               vs2_offset[i] = {1'b0, uop_index_current[i][`UOP_INDEX_WIDTH_ALU-1:1]};
               vs2_valid[i]  = 1'b1;        
             end
+
+`ifdef QMACC_ON
+            VQMACC: begin
+              vs2_offset[i] = {2'b0, uop_index_current[i][`UOP_INDEX_WIDTH_ALU-1:2]};
+              vs2_valid[i]  = 1'b1;
+            end
+`endif
             
             VWADDU_W,
             VWSUBU_W,
@@ -2311,6 +2337,9 @@ module rvv_backend_decode_unit_ari_de2
           VDOT4ASU,
           VDOT4A,
           VDOT4AUS,
+`endif
+`ifdef QMACC_ON
+          VQMACC,
 `endif
           VMACC,
           VNMSAC,

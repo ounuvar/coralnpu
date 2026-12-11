@@ -78,6 +78,9 @@ module rvv_backend_decode_unit_ari
   logic                           check_vs2_part_overlap_vd_2_1;
   logic                           check_vs1_part_overlap_vd_2_1;
   logic                           check_vs2_part_overlap_vd_4_1;
+`ifdef QMACC_ON
+  logic                           check_vs1_part_overlap_vd_4_1;
+`endif
 `ifdef ZVT_ON
   logic                           check_mtd_align;
   logic                           check_vme_vs1_align;
@@ -1108,6 +1111,44 @@ module rvv_backend_decode_unit_ari
               end
             endcase
           end
+
+`ifdef QMACC_ON
+          // Idea 3 (#10): quad-widening INT8xINT8->INT32 MAC (EEW_vd=32, EEW_vs=8)
+          VQMACC: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
+            case(csr_lmul)
+              LMUL1: begin
+                emul_vd     = EMUL1;
+                emul_vs2    = EMUL1;
+                emul_vs1    = EMUL1;
+                emul_max    = EMUL1;
+              end
+              LMUL2: begin
+                emul_vd     = EMUL2;
+                emul_vs2    = EMUL1;
+                emul_vs1    = EMUL1;
+                emul_max    = EMUL2;
+              end
+              LMUL4: begin
+                emul_vd     = EMUL4;
+                emul_vs2    = EMUL1;
+                emul_vs1    = EMUL1;
+                emul_max    = EMUL4;
+              end
+              LMUL8: begin
+                emul_vd     = EMUL8;
+                emul_vs2    = EMUL2;
+                emul_vs1    = EMUL2;
+                emul_max    = EMUL8;
+              end
+            endcase
+          end
+`endif
  
           // SEW = SEW op SEW
 `ifdef REQUANT_ON
@@ -2633,6 +2674,18 @@ module rvv_backend_decode_unit_ari
           end
 `endif
 
+`ifdef QMACC_ON
+          // Idea 3 (#10): SEW=32 only, OPMVV only, EEW_vd=32, EEW_vs2=EEW_vs1=8.
+          VQMACC: begin
+            if((csr_sew==SEW32)&&(inst_funct3==OPMVV)) begin
+              eew_vd      = EEW32;
+              eew_vs2     = EEW8;
+              eew_vs1     = EEW8;
+              eew_max     = EEW32;
+            end
+          end
+`endif
+
           // SEW = SEW op SEW
           VMUL,
           VMULH,
@@ -3258,6 +3311,28 @@ module rvv_backend_decode_unit_ari
     endcase
   end
 
+`ifdef QMACC_ON
+  // check whether vs1 group partially overlaps vd group for EEW_vd:EEW_vs1=4:1
+  always_comb begin
+    check_vs1_part_overlap_vd_4_1 = 'b0;
+
+    case(emul_vd)
+      EMUL1: begin
+        check_vs1_part_overlap_vd_4_1 = 1'b1;
+      end
+      EMUL2: begin
+        check_vs1_part_overlap_vd_4_1 = !((inst_vd[`REGIDX_WIDTH-1:1]==inst_vs1[`REGIDX_WIDTH-1:1])&(inst_vs1[0]!=1'b1));
+      end
+      EMUL4: begin
+        check_vs1_part_overlap_vd_4_1 = !((inst_vd[`REGIDX_WIDTH-1:2]==inst_vs1[`REGIDX_WIDTH-1:2])&(inst_vs1[1:0]!=2'b11));
+      end
+      EMUL8: begin
+        check_vs1_part_overlap_vd_4_1 = !((inst_vd[`REGIDX_WIDTH-1:3]==inst_vs1[`REGIDX_WIDTH-1:3])&(inst_vs1[2:0]!=3'b110));
+      end
+    endcase
+  end
+`endif
+
 `ifdef ZVT_ON
   always_comb begin
     case(eew_mt)
@@ -3531,6 +3606,12 @@ module rvv_backend_decode_unit_ari
               end
             endcase
           end
+
+`ifdef QMACC_ON
+          VQMACC: begin
+            check_special = check_vd_overlap_v0&check_vs2_part_overlap_vd_4_1&check_vs1_part_overlap_vd_4_1;
+          end
+`endif
 
 `ifdef REQUANT_ON
           VREQUANT,

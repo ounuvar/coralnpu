@@ -123,6 +123,11 @@
   parameter VDOT4A          =   6'b101_100;     // OPMVV/OPMVX: signed x signed
   parameter VDOT4AUS        =   6'b101_110;     // OPMVX only: unsigned vs2 x signed rs1
 `endif
+`ifdef QMACC_ON
+  // Idea 3 (#10): quad-widening signed INT8xINT8->INT32 MAC, SEW=32 only (sw/opt/litert-micro/qmacc_ref.h).
+  // vd[i] += (int32)vs2[i] * (int32)vs1[i], mod 2^32 (EEW_vd=32, EEW_vs2=EEW_vs1=8).
+  parameter VQMACC          =   6'b111_001;     // OPMVV: signed int8 x signed int8 -> int32
+`endif
 
 // vwxunary0 and vrxunary0, the uop could be vcpop.m, vfirst.m and vmv. They can be distinguished by vs1 field(inst_encoding[19:15]).
   parameter VMV_X_S         =   5'b00000;

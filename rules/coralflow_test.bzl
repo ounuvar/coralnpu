@@ -64,6 +64,15 @@ _TOPLEVEL_MODELS = {
         "//tests/cocotb:rvv_core_mini_dot4_axi_model",
         None,
     ),
+    # Idea 3 (#10): Verilator only.
+    "RvvCoreMiniQmaccAxi": (
+        "//tests/cocotb:rvv_core_mini_qmacc_axi_model",
+        None,
+    ),
+    "VmeCoreMiniQmaccHighmemAxi": (
+        "//tests/cocotb:vme_core_mini_qmacc_highmem_axi_model",
+        None,
+    ),
     # #59 memory stall counters: Verilator only.
     "RvvCoreMiniPerfAxi": (
         "//tests/cocotb:rvv_core_mini_perf_axi_model",

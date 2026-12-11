@@ -84,6 +84,20 @@ config_setting(
     flag_values = {":dot4": "True"},
 )
 
+# Idea 3 (#10): Depthwise 3x3 conv uses vqmacc.vv (quad-widening signed
+# int8 x int8 -> int32 MAC) + in-register vrequant/vrqclamp, eliminating
+# vsext.vf2 widening, input_offset vadd, and int32 accumulator DTCM spills.
+# Needs --//sw/opt/litert-micro:fused_requant. Off by default.
+bool_flag(
+    name = "qmacc_depthwise",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "qmacc_depthwise_enabled",
+    flag_values = {":qmacc_depthwise": "True"},
+)
+
 # #23: requantization rounds negative ties away from zero, like TFLite. Off by
 # default, so the default build keeps baseline-v0's rounding (the team's decision
 # on #23); new kernels must be checked and measured with it on. Costs about 2
@@ -127,6 +141,13 @@ cc_library(
 cc_library(
     name = "dot4_ref",
     hdrs = ["dot4_ref.h"],
+)
+
+# Scalar reference model for the quad-widening INT8 MAC instruction (#10, vqmacc.vv).
+# Portable: builds for the host (golden tests) and for CoralNPU (kernel tests).
+cc_library(
+    name = "qmacc_ref",
+    hdrs = ["qmacc_ref.h"],
 )
 
 # DTCM tile arena budget in KiB for DMA tiling (default 24 KiB, for 32 KiB DTCM).
@@ -199,6 +220,9 @@ cc_library(
                 "//conditions:default": [],
             }) + select({
                 ":tiling_dma_enabled": ["CORALNPU_DMA_TILING=1"],
+                "//conditions:default": [],
+            }) + select({
+                ":qmacc_depthwise_enabled": ["CORALNPU_QMACC_DEPTHWISE=1"],
                 "//conditions:default": [],
             }),
         ),

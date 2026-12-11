@@ -872,6 +872,14 @@ _F2_IDEAS = [
             "--REQUANT_ON=true",
         ],
     ),
+    (
+        "_dot4_requant_qmacc",
+        [
+            "--DOT4_ON=true",
+            "--REQUANT_ON=true",
+            "--QMACC_ON=true",
+        ],
+    ),
 ]
 
 _F2_CL_CONFIGS = [

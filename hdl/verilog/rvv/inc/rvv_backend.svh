@@ -408,7 +408,11 @@ typedef struct packed {
   EEW_e                               vs2_eew; 
   logic   [`VLEN-1:0]                 vs3_data;	
   logic                               vs3_data_valid; 
+`ifdef QMACC_ON
+  logic   [1:0]                       uop_index;
+`else
   logic                               uop_index;
+`endif
 } MUL_RS_t;    
 
 // PMT and RDT reservation station struct

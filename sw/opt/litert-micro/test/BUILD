@@ -1074,3 +1074,66 @@ cc_test(
         "@com_google_googletest//:gtest_main",
     ],
 )
+
+# ISS and RTL check for vqmacc.vv (idea 3, #10).
+coralnpu_v2_binary(
+    name = "qmacc_iss_test",
+    srcs = ["qmacc_iss_test.cc"],
+    deps = [
+        "//sw/opt/litert-micro:qmacc_ref",
+        "//sw/utils",
+    ],
+)
+
+coralflow_test(
+    name = "qmacc_iss_sim_test",
+    srcs = ["qmacc_iss_test.py"],
+    elf = ":qmacc_iss_test.elf",
+    hdl_toplevel = "RvvCoreMiniQmaccAxi",
+    main = "qmacc_iss_test.py",
+    targets = [
+        "npusim",
+        "verilator",
+    ],
+    deps = [
+        "@bazel_tools//tools/python/runfiles",
+    ],
+)
+
+coralnpu_v2_binary(
+    name = "qmacc_iss_test_highmem",
+    srcs = ["qmacc_iss_test.cc"],
+    dtcm_size_kbytes = 1024,
+    itcm_size_kbytes = 1024,
+    deps = [
+        "//sw/opt/litert-micro:qmacc_ref",
+        "//sw/utils",
+    ],
+)
+
+coralflow_test(
+    name = "qmacc_vme_iss_sim_test",
+    srcs = ["qmacc_iss_test.py"],
+    elf = ":qmacc_iss_test_highmem.elf",
+    hdl_toplevel = "VmeCoreMiniQmaccHighmemAxi",
+    highmem = True,
+    main = "qmacc_iss_test.py",
+    targets = [
+        "verilator",
+    ],
+    deps = [
+        "@bazel_tools//tools/python/runfiles",
+    ],
+)
+
+cc_test(
+    name = "qmacc_iss_spike_test",
+    srcs = ["qmacc_iss_spike_test.cc"],
+    data = [":qmacc_iss_test.elf"],
+    deps = [
+        "//sw/coralnpu_sim:spike_simulator",
+        "//tests/verilator_sim:elf",
+        "@bazel_tools//tools/cpp/runfiles",
+        "@com_google_googletest//:gtest_main",
+    ],
+)

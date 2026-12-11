@@ -204,6 +204,38 @@ verilator_cocotb_model(
     ],
 )
 
+# Idea 3 (#10): RVV core with vqmacc.vv (without ZVT_ON) and combined VME core
+# with DOT4_ON + REQUANT_ON + QMACC_ON (with ZVT_ON).
+verilator_cocotb_model(
+    name = "rvv_core_mini_qmacc_axi_model",
+    cflags = VERILATOR_BUILD_ARGS + [
+        "-DQMACC_ON",
+    ],
+    hdl_toplevel = "RvvCoreMiniQmaccAxi",
+    trace = False,
+    verilog_source = "//hdl/chisel/src/coralnpu:RvvCoreMiniQmaccAxi.sv",
+    vlt_tpl = "//coralnpu_test_utils:dispatch.vlt.tpl",
+    deps = [
+        "//hdl/verilog:sram_backdoor",
+    ],
+)
+
+verilator_cocotb_model(
+    name = "vme_core_mini_qmacc_highmem_axi_model",
+    cflags = VERILATOR_BUILD_ARGS + [
+        "-DZVT_ON",
+        "-DDOT4_ON",
+        "-DREQUANT_ON",
+        "-DQMACC_ON",
+    ],
+    hdl_toplevel = "VmeCoreMiniQmaccHighmemAxi",
+    trace = False,
+    verilog_source = "//hdl/chisel/src/coralnpu:VmeCoreMiniQmaccHighmemAxi.sv",
+    deps = [
+        "//hdl/verilog:sram_backdoor",
+    ],
+)
+
 # #59: cores with the memory stall counters.
 verilator_cocotb_model(
     name = "rvv_core_mini_perf_axi_model",
