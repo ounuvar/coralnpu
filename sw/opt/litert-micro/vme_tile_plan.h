@@ -29,6 +29,12 @@
 //      (multiples of 16) stream double-buffered through DTCM.
 //
 // Portable: no CoralNPU headers, so it builds for host unit tests and CoralNPU.
+//
+// a_row_bytes / acc_pixels describe the kernel's A-block and accumulator
+// layout: 16 / 16 for the default kernel (16-byte K rows, one 16-pixel tile per
+// accumulator buffer); 32 / 32 for the 2x2-blocked kernel (each 16-byte K row
+// padded to 32 bytes so one whole-register load fills the even registers the
+// matrix unit reads, and two pixel tiles per accumulator buffer).
 
 #ifndef SW_OPT_LITERT_MICRO_VME_TILE_PLAN_H_
 #define SW_OPT_LITERT_MICRO_VME_TILE_PLAN_H_
@@ -73,7 +79,9 @@ struct VmeInputStatLayout {
 };
 
 constexpr VmeInputStatLayout VmeInputStatLayoutFor(int pixels, int in_d, int chunk, int buffers,
-                                                   bool chunked) {
+                                                   bool chunked,
+                                                   int a_row_bytes = kVmePlanTileDim,
+                                                   int acc_pixels  = kVmePlanTileDim) {
   VmeInputStatLayout l{};
   uint64_t at = 0;
   auto take   = [&at](uint64_t bytes) -> uint32_t {
@@ -92,8 +100,8 @@ constexpr VmeInputStatLayout VmeInputStatLayoutFor(int pixels, int in_d, int chu
   l.chain_capacity = (chunked && pixels > 1 ? pixels : 1) + 5;
   l.chain          = take(static_cast<uint64_t>(kDescriptorBytes) * l.chain_capacity);
   l.in_buf         = take(p * d);
-  l.a_blocks       = take(num_ptiles * kp * kVmePlanTileDim);
-  l.accs           = take(static_cast<uint64_t>(kVmePlanTileDim) * c * 4ull);
+  l.a_blocks       = take(num_ptiles * kp * static_cast<uint64_t>(a_row_bytes));
+  l.accs           = take(static_cast<uint64_t>(acc_pixels) * c * 4ull);
   for (int b = 0; b < 2; ++b) {
     const bool used  = b < buffers;
     l.b_buf[b]       = take(used ? c * kp : 0ull);
@@ -125,7 +133,9 @@ struct VmePixelTiledLayout {
 };
 
 constexpr VmePixelTiledLayout VmePixelTiledLayoutFor(int in_d, int chunk, int tile_pixels,
-                                                     int buffers, bool chunked) {
+                                                     int buffers, bool chunked,
+                                                     int a_row_bytes = kVmePlanTileDim,
+                                                     int acc_pixels  = kVmePlanTileDim) {
   VmePixelTiledLayout l{};
   uint64_t at = 0;
   auto take   = [&at](uint64_t bytes) -> uint32_t {
@@ -148,8 +158,9 @@ constexpr VmePixelTiledLayout VmePixelTiledLayoutFor(int in_d, int chunk, int ti
   l.mult                = take(c * 4ull);
   l.shift_left          = take(c);
   l.shift_right         = take(c);
-  l.a_block             = take(static_cast<uint64_t>(kVmePlanTileDim) * kp);
-  l.accs                = take(static_cast<uint64_t>(kVmePlanTileDim) * c * 4ull);
+  l.a_block             = take(static_cast<uint64_t>(acc_pixels / kVmePlanTileDim) * kp *
+                               static_cast<uint64_t>(a_row_bytes));
+  l.accs                = take(static_cast<uint64_t>(acc_pixels) * c * 4ull);
   for (int b = 0; b < 2; ++b) {
     const bool used = b < buffers;
     l.in_buf[b]     = take(used ? tp * d : 0ull);
@@ -170,7 +181,9 @@ struct VmeTilePlan {
   uint64_t dma_bytes  = 0;  // total external bytes moved by DMA
 };
 
-constexpr VmeTilePlan TryPlanInputStationary(int pixels, int in_d, int out_d, uint32_t budget) {
+constexpr VmeTilePlan TryPlanInputStationary(int pixels, int in_d, int out_d, uint32_t budget,
+                                             int a_row_bytes = kVmePlanTileDim,
+                                             int acc_pixels  = kVmePlanTileDim) {
   VmeTilePlan none{};
   const int n_padded  = VmeRoundUp(out_d, kVmePlanTileDim);
   const int k_padded  = VmeRoundUp(in_d, kVmePlanTileK);
@@ -187,7 +200,8 @@ constexpr VmeTilePlan TryPlanInputStationary(int pixels, int in_d, int out_d, ui
         // Single chunk has nothing to double-buffer; fall through to buffers=1 check below.
         continue;
       }
-      const VmeInputStatLayout l = VmeInputStatLayoutFor(pixels, in_d, chunk, buffers, chunked);
+      const VmeInputStatLayout l =
+          VmeInputStatLayoutFor(pixels, in_d, chunk, buffers, chunked, a_row_bytes, acc_pixels);
       if (l.total <= budget) {
         VmeTilePlan p;
         p.mode            = VmeTileMode::kInputStationary;
@@ -207,7 +221,9 @@ constexpr VmeTilePlan TryPlanInputStationary(int pixels, int in_d, int out_d, ui
   return none;
 }
 
-constexpr VmeTilePlan TryPlanPixelTiled(int pixels, int in_d, int out_d, uint32_t budget) {
+constexpr VmeTilePlan TryPlanPixelTiled(int pixels, int in_d, int out_d, uint32_t budget,
+                                        int a_row_bytes = kVmePlanTileDim,
+                                        int acc_pixels  = kVmePlanTileDim) {
   VmeTilePlan none{};
   const int n_padded = VmeRoundUp(out_d, kVmePlanTileDim);
   const int k_padded = VmeRoundUp(in_d, kVmePlanTileK);
@@ -252,7 +268,8 @@ constexpr VmeTilePlan TryPlanPixelTiled(int pixels, int in_d, int out_d, uint32_
           tp = tp - kVmePlanTileDim >= min_tp ? tp - kVmePlanTileDim : min_tp;
           continue;
         }
-        const VmePixelTiledLayout l = VmePixelTiledLayoutFor(in_d, chunk, tp, buffers, chunked);
+        const VmePixelTiledLayout l =
+            VmePixelTiledLayoutFor(in_d, chunk, tp, buffers, chunked, a_row_bytes, acc_pixels);
         if (l.total <= budget) {
           best_tp = tp;
           break;
@@ -262,8 +279,8 @@ constexpr VmeTilePlan TryPlanPixelTiled(int pixels, int in_d, int out_d, uint32_
         tp = tp - kVmePlanTileDim >= min_tp ? tp - kVmePlanTileDim : min_tp;
       }
       if (best_tp > 0) {
-        const VmePixelTiledLayout l =
-            VmePixelTiledLayoutFor(in_d, chunk, best_tp, buffers, chunked);
+        const VmePixelTiledLayout l = VmePixelTiledLayoutFor(in_d, chunk, best_tp, buffers,
+                                                             chunked, a_row_bytes, acc_pixels);
         VmeTilePlan p;
         p.mode            = VmeTileMode::kPixelTiled;
         p.channel_chunk   = chunk;
@@ -286,7 +303,9 @@ constexpr VmeTilePlan TryPlanPixelTiled(int pixels, int in_d, int out_d, uint32_
 
 // Plans a DMA-staged DTCM schedule for VME pointwise (1x1) conv.
 constexpr VmeTilePlan PlanVmePointwise(int pixels, int in_d, int out_d,
-                                       uint32_t budget = CORALNPU_TILE_BUDGET_BYTES) {
+                                       uint32_t budget  = CORALNPU_TILE_BUDGET_BYTES,
+                                       int a_row_bytes  = kVmePlanTileDim,
+                                       int acc_pixels   = kVmePlanTileDim) {
   VmeTilePlan none{};
   if (pixels <= 0 || in_d <= 0 || out_d <= 0 || budget == 0)
     return none;
@@ -299,19 +318,21 @@ constexpr VmeTilePlan PlanVmePointwise(int pixels, int in_d, int out_d,
   // all input pixels stationary in DTCM and streaming weights in double-buffered
   // chunks so every weight byte is fetched once with minimal blocking prologue.
   if (total_b_bytes > total_a_bytes) {
-    const VmeTilePlan is_plan = TryPlanInputStationary(pixels, in_d, out_d, budget);
+    const VmeTilePlan is_plan =
+        TryPlanInputStationary(pixels, in_d, out_d, budget, a_row_bytes, acc_pixels);
     if (is_plan.mode != VmeTileMode::kNone)
       return is_plan;
   }
 
-  const VmeTilePlan pt_plan = TryPlanPixelTiled(pixels, in_d, out_d, budget);
+  const VmeTilePlan pt_plan =
+      TryPlanPixelTiled(pixels, in_d, out_d, budget, a_row_bytes, acc_pixels);
   if (pt_plan.mode != VmeTileMode::kNone)
     return pt_plan;
 
   // Fallback: if kPixelTiled did not fit (e.g. weights didn't fit even 16 ch),
   // still try kInputStationary if not already attempted.
   if (total_b_bytes <= total_a_bytes) {
-    return TryPlanInputStationary(pixels, in_d, out_d, budget);
+    return TryPlanInputStationary(pixels, in_d, out_d, budget, a_row_bytes, acc_pixels);
   }
   return none;
 }

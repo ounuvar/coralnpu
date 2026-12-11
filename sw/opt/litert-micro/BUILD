@@ -600,6 +600,18 @@ config_setting(
     flag_values = {":vme_tiling": "True"},
 )
 
+# 2x2-blocked VME pointwise kernel with padded A rows (one vl8re8 per K step
+# per pixel tile). Needs vme_tiling. Off by default.
+bool_flag(
+    name = "vme_pw_blk22",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "vme_pw_blk22_enabled",
+    flag_values = {":vme_pw_blk22": "True"},
+)
+
 # Dispatch 3x3 conv layers (e.g. MobileNet Conv0, in_d=3, k=27) to the DMA-staged
 # DTCM VME matrix-engine path. Off by default.
 bool_flag(
@@ -629,6 +641,9 @@ cc_library(
     }),
     local_defines = select({
         ":tiling_dma_enabled": ["CORALNPU_DMA_TILING=1"],
+        "//conditions:default": [],
+    }) + select({
+        ":vme_pw_blk22_enabled": ["CORALNPU_VME_PW_BLK22=1"],
         "//conditions:default": [],
     }),
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
@@ -674,6 +689,14 @@ cc_library(
         (
             "wait",
             ["CORALNPU_COPY_AT_WAIT=1"],
+        ),
+        ("blk22_start", ["CORALNPU_VME_PW_BLK22=1"]),
+        (
+            "blk22_wait",
+            [
+                "CORALNPU_COPY_AT_WAIT=1",
+                "CORALNPU_VME_PW_BLK22=1",
+            ],
         ),
     ]
 ]

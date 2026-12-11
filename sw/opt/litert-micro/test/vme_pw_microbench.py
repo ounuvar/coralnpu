@@ -34,6 +34,11 @@ _SYMBOLS = [
     "blk22_cycles",
     "pad8_cycles",
     "blk22pad8_cycles",
+    "blk22padA_cycles",
+    "blk22padA_mismatches",
+    "ordBfirst_cycles",
+    "ordAllLd_cycles",
+    "ordPipe_cycles",
 ]
 
 
@@ -50,17 +55,18 @@ async def run_vme_pw_microbench(fixture):
     v = {s: await fixture.read_word(s) for s in _SYMBOLS}
     steps = max(v["k_steps"], 1)
     lines = ["vme_pw_microbench (16 px x 64 ch, K steps = %d):" % steps]
-    for name in ("base", "bdb", "full", "loadonly", "load_m2", "load_m4", "mmonly", "blk22", "pad8", "blk22pad8"):
+    for name in ("base", "bdb", "full", "loadonly", "load_m2", "load_m4", "mmonly", "blk22", "pad8", "blk22pad8", "blk22padA", "ordBfirst", "ordAllLd", "ordPipe"):
         c = v[f"{name}_cycles"]
         lines.append(f"  {name:9s} {c:8d} cycles  {c / steps:7.2f} cycles/step")
     lines.append(
         f"  mismatches: ref={v['ref_mismatches']} bdb={v['bdb_mismatches']} "
-        f"full={v['full_mismatches']}")
+        f"full={v['full_mismatches']} blk22padA={v['blk22padA_mismatches']}")
     print("\n".join(lines), flush=True)
     assert v["done"] == 1, "program did not finish"
     assert v["ref_mismatches"] == 0, v
     assert v["bdb_mismatches"] == 0, v
     assert v["full_mismatches"] == 0, v
+    assert v["blk22padA_mismatches"] == 0, v
 
 
 if __name__ == "__main__":

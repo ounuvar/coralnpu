@@ -88,6 +88,233 @@ void GemmGroup(const int8_t *a_block, const int8_t *b_group, int k_padded, int r
 }
 
 #ifdef CORALNPU_VME_TILING
+#ifdef CORALNPU_VME_PW_BLK22
+// 2x2-blocked pointwise kernel (--//sw/opt/litert-micro:vme_pw_blk22).
+//
+// The matrix unit reads the 4 K rows of an 8-bit operand from vs, vs+2, vs+4,
+// vs+6 (vs a multiple of 8), and every vector load costs ~2 cycles plus 1 per
+// 16 bytes. So A blocks are stored with each 16-byte K row padded to 32 bytes:
+// one whole-register vl8re8 (128 B) puts a K step's 4 rows in the right
+// registers. B stays compact (packed weights, 4 x 16 B loads per tile). Two
+// pixel tiles (A in v0.., v8..) share each B tile (v16.., v24..), so 4 matmuls
+// cost 2 wide A loads + 8 narrow B loads instead of 20 narrow loads.
+inline constexpr int kARowBytes = 32;
+inline constexpr int kAccPixels = 2 * kTileDim;
+#else
+inline constexpr int kARowBytes = kTileDim;
+inline constexpr int kAccPixels = kTileDim;
+#endif  // CORALNPU_VME_PW_BLK22
+
+#ifdef CORALNPU_VME_PW_BLK22
+// Writes `count` bytes from src into column `m` of a padded K-major A block
+// (row k at a_block + k * kARowBytes).
+inline void ScatterColumnPadded(int8_t *a_block, int m, const int8_t *src, int count) {
+  int8_t *dst = a_block + m;
+  while (count > 0) {
+    const size_t vl = __riscv_vsetvl_e8m8(count);
+    __riscv_vsse8_v_i8m8(dst, kARowBytes, __riscv_vle8_v_i8m8(src, vl), vl);
+    src += vl;
+    dst += vl * kARowBytes;
+    count -= vl;
+  }
+}
+
+constexpr uint32_t MmWord(uint32_t slot, uint32_t areg, uint32_t breg) {
+  return ZvtWord(0x3C, areg, breg, 0, (AccTile(static_cast<int>(slot)) << 1) | 1, 0x77);
+}
+
+#define PW_LD_B(R0, R1, R2, R3, PTR) \
+  "vle8.v " R0 ", (" PTR ")\n"      \
+  "addi   t1, " PTR ", 16\n"        \
+  "vle8.v " R1 ", (t1)\n"           \
+  "addi   t1, " PTR ", 32\n"        \
+  "vle8.v " R2 ", (t1)\n"           \
+  "addi   t1, " PTR ", 48\n"        \
+  "vle8.v " R3 ", (t1)\n"
+#define PW_LD_B16(PTR) PW_LD_B("v16", "v18", "v20", "v22", PTR)
+#define PW_LD_B24(PTR) PW_LD_B("v24", "v26", "v28", "v30", PTR)
+#define PW_CLOBBERS                                                                             \
+  "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", \
+      "v14", "v15", "v16", "v18", "v20", "v22", "v24", "v26", "v28", "v30", "memory"
+
+// Stores accumulator slot SLOT rows [0, rows) to dst (row stride `stride` int32s).
+template <int SLOT>
+inline void StoreSlot(int rows, int32_t *dst, int stride) {
+  for (int m = 0; m < rows; ++m)
+    StoreAccRow<SLOT>(m, dst + m * stride);
+}
+
+// Two padded pixel tiles (a0, a1) x NB (1 or 2) compact 16-channel B blocks.
+// Slots: 0 = a0 x b0, 1 = a1 x b0, 2 = a0 x b1, 3 = a1 x b1.
+template <int NB>
+void GemmPairPadA(const int8_t *a0, const int8_t *a1, const int8_t *b, int b_tile_stride,
+                  int k_padded) {
+  static_assert(NB == 1 || NB == 2);
+  ConfigureTileMoves();
+  ZeroAccTiles<2 * NB>();
+  ConfigureInt8Matmul();
+  for (int k = 0; k < k_padded; k += kTileK) {
+    const int8_t *pa0 = a0 + k * kARowBytes;
+    const int8_t *pa1 = a1 + k * kARowBytes;
+    const int8_t *pb  = b + k * kTileDim;
+    if constexpr (NB == 2) {
+      asm volatile("vl8re8.v v0, (%0)\n"
+                   "vl8re8.v v8, (%1)\n" PW_LD_B16("%2") ".word %4\n.word %5\n" PW_LD_B24("%3")
+                   ".word %6\n.word %7\n"
+                   :
+                   : "r"(pa0), "r"(pa1), "r"(pb), "r"(pb + b_tile_stride), "i"(MmWord(0, 0, 16)),
+                     "i"(MmWord(1, 8, 16)), "i"(MmWord(2, 0, 24)), "i"(MmWord(3, 8, 24))
+                   : PW_CLOBBERS);
+    } else {
+      asm volatile("vl8re8.v v0, (%0)\n"
+                   "vl8re8.v v8, (%1)\n" PW_LD_B16("%2") ".word %3\n.word %4\n"
+                   :
+                   : "r"(pa0), "r"(pa1), "r"(pb), "i"(MmWord(0, 0, 16)), "i"(MmWord(1, 8, 16))
+                   : PW_CLOBBERS);
+    }
+  }
+}
+
+// One padded pixel tile (A in v8..) x NT (1..4) compact B blocks; B alternates
+// v16.. / v24.. so the next block's loads are issued before the current matmul.
+template <int NT>
+void GemmSinglePadA(const int8_t *a0, const int8_t *b, int b_tile_stride, int k_padded) {
+  static_assert(NT >= 1 && NT <= kMaxAccTiles);
+  ConfigureTileMoves();
+  ZeroAccTiles<NT>();
+  ConfigureInt8Matmul();
+  for (int k = 0; k < k_padded; k += kTileK) {
+    const int8_t *pa = a0 + k * kARowBytes;
+    const int8_t *pb = b + k * kTileDim;
+    asm volatile("vl8re8.v v8, (%0)\n" PW_LD_B16("%1")
+                 :
+                 : "r"(pa), "r"(pb)
+                 : PW_CLOBBERS);
+    if constexpr (NT == 1) {
+      asm volatile(".word %0\n" : : "i"(MmWord(0, 8, 16)) : "memory");
+    } else {
+      asm volatile(PW_LD_B24("%0") ".word %1\n"
+                   :
+                   : "r"(pb + b_tile_stride), "i"(MmWord(0, 8, 16))
+                   : PW_CLOBBERS);
+      if constexpr (NT == 2) {
+        asm volatile(".word %0\n" : : "i"(MmWord(1, 8, 24)) : "memory");
+      } else {
+        asm volatile(PW_LD_B16("%0") ".word %1\n"
+                     :
+                     : "r"(pb + 2 * b_tile_stride), "i"(MmWord(1, 8, 24))
+                     : PW_CLOBBERS);
+        if constexpr (NT == 3) {
+          asm volatile(".word %0\n" : : "i"(MmWord(2, 8, 16)) : "memory");
+        } else {
+          asm volatile(PW_LD_B24("%0") ".word %1\n.word %2\n"
+                       :
+                       : "r"(pb + 3 * b_tile_stride), "i"(MmWord(2, 8, 16)),
+                         "i"(MmWord(3, 8, 24))
+                       : PW_CLOBBERS);
+        }
+      }
+    }
+  }
+}
+
+#undef PW_CLOBBERS
+#undef PW_LD_B24
+#undef PW_LD_B16
+#undef PW_LD_B
+
+// Compacts accs rows from cn_padded to cn int32s wide (in place) and requantizes
+// `rows` x cn into out_dst.
+void FinishTile(const tflite::ConvParams &params, int32_t *accs, const int32_t *bias_chunk,
+                const uint8_t *shift_left_chunk, const int32_t *mult_chunk,
+                const uint8_t *shift_right_chunk, int cn, int rows, int8_t *out_dst) {
+  const int cn_padded = RoundUp(cn, kTileDim);
+  if (cn_padded != cn) {
+    for (int m = 1; m < rows; ++m) {
+      const int32_t *src = accs + m * cn_padded;
+      int32_t *dst       = accs + m * cn;
+      for (int c = 0; c < cn;) {
+        const size_t vl = __riscv_vsetvl_e32m8(cn - c);
+        __riscv_vse32_v_i32m8(dst + c, __riscv_vle32_v_i32m8(src + c, vl), vl);
+        c += vl;
+      }
+    }
+  }
+  PostprocessAcc(accs, bias_chunk, shift_left_chunk, mult_chunk, shift_right_chunk,
+                 params.output_offset, params.quantized_activation_min,
+                 params.quantized_activation_max, out_dst, rows, cn);
+}
+
+// Computes output channels [0, cn) for up to two padded 16-pixel A blocks: a0
+// (rows0 active pixels) and, when a1 is non-null, a1 (rows1 active pixels).
+// accs holds kAccPixels x cn_padded int32s; outputs are rows x cn row-major.
+void ComputeVmeSubtilePair(const tflite::ConvParams &params, const int8_t *a0, const int8_t *a1,
+                           const int8_t *b_chunk, const int32_t *bias_chunk,
+                           const uint8_t *shift_left_chunk, const int32_t *mult_chunk,
+                           const uint8_t *shift_right_chunk, int k_padded, int cn, int rows0,
+                           int rows1, int32_t *accs, int8_t *out0, int8_t *out1) {
+  const int cn_padded     = RoundUp(cn, kTileDim);
+  const int cn_blocks     = cn_padded / kTileDim;
+  const int b_tile_stride = k_padded * kTileDim;
+  int32_t *const accs0    = accs;
+  int32_t *const accs1    = accs + kTileDim * cn_padded;
+  if (a1 != nullptr) {
+    for (int blk = 0; blk < cn_blocks; blk += 2) {
+      const int8_t *b_group = b_chunk + static_cast<size_t>(blk) * b_tile_stride;
+      int32_t *c0           = accs0 + blk * kTileDim;
+      int32_t *c1           = accs1 + blk * kTileDim;
+      if (cn_blocks - blk >= 2) {
+        GemmPairPadA<2>(a0, a1, b_group, b_tile_stride, k_padded);
+        ConfigureTileMoves();
+        StoreSlot<0>(rows0, c0, cn_padded);
+        StoreSlot<1>(rows1, c1, cn_padded);
+        StoreSlot<2>(rows0, c0 + kTileDim, cn_padded);
+        StoreSlot<3>(rows1, c1 + kTileDim, cn_padded);
+      } else {
+        GemmPairPadA<1>(a0, a1, b_group, b_tile_stride, k_padded);
+        ConfigureTileMoves();
+        StoreSlot<0>(rows0, c0, cn_padded);
+        StoreSlot<1>(rows1, c1, cn_padded);
+      }
+    }
+  } else {
+    for (int blk = 0; blk < cn_blocks; blk += kMaxAccTiles) {
+      const int8_t *b_group = b_chunk + static_cast<size_t>(blk) * b_tile_stride;
+      int32_t *c0           = accs0 + blk * kTileDim;
+      const int nt          = cn_blocks - blk < kMaxAccTiles ? cn_blocks - blk : kMaxAccTiles;
+      switch (nt) {
+        case 1:
+          GemmSinglePadA<1>(a0, b_group, b_tile_stride, k_padded);
+          break;
+        case 2:
+          GemmSinglePadA<2>(a0, b_group, b_tile_stride, k_padded);
+          break;
+        case 3:
+          GemmSinglePadA<3>(a0, b_group, b_tile_stride, k_padded);
+          break;
+        default:
+          GemmSinglePadA<4>(a0, b_group, b_tile_stride, k_padded);
+          break;
+      }
+      ConfigureTileMoves();
+      StoreSlot<0>(rows0, c0, cn_padded);
+      if (nt > 1)
+        StoreSlot<1>(rows0, c0 + kTileDim, cn_padded);
+      if (nt > 2)
+        StoreSlot<2>(rows0, c0 + 2 * kTileDim, cn_padded);
+      if (nt > 3)
+        StoreSlot<3>(rows0, c0 + 3 * kTileDim, cn_padded);
+    }
+  }
+  FinishTile(params, accs0, bias_chunk, shift_left_chunk, mult_chunk, shift_right_chunk, cn, rows0,
+             out0);
+  if (a1 != nullptr) {
+    FinishTile(params, accs1, bias_chunk, shift_left_chunk, mult_chunk, shift_right_chunk, cn,
+               rows1, out1);
+  }
+}
+#endif  // CORALNPU_VME_PW_BLK22
+
 // Computes one output-channel chunk [0, cn) for a 16-pixel A block (first
 // `rows` columns active), writing requantized int8 outputs into `out_dst`
 // (`rows` x `cn`, row-major). All buffers live in DTCM.
@@ -173,8 +400,9 @@ bool RunVmeInputStationary(const VmeTilePlan &plan, const tflite::ConvParams &pa
   const int chunk        = plan.channel_chunk;
   const int buffers      = plan.double_buffer ? 2 : 1;
   const int num_ptiles   = (pixels + kTileDim - 1) / kTileDim;
-  const VmeInputStatLayout l =
-      VmeInputStatLayoutFor(pixels, input_depth, chunk, buffers, plan.num_chunks > 1);
+  const VmeInputStatLayout l = VmeInputStatLayoutFor(pixels, input_depth, chunk, buffers,
+                                                     plan.num_chunks > 1, kARowBytes, kAccPixels);
+  const size_t a_tile_bytes = static_cast<size_t>(weights.k_padded) * kARowBytes;
 
   uint8_t *const base = TileArena();
   CopyChain c;
@@ -216,9 +444,13 @@ bool RunVmeInputStationary(const VmeTilePlan &plan, const tflite::ConvParams &pa
     for (int pt = 0; pt < num_ptiles; ++pt) {
       const int p0   = pt * kTileDim;
       const int rows = std::min(kTileDim, pixels - p0);
-      int8_t *ab     = a_blocks + static_cast<size_t>(pt) * weights.k_padded * kTileDim;
+      int8_t *ab     = a_blocks + static_cast<size_t>(pt) * a_tile_bytes;
       for (int m = 0; m < rows; ++m) {
+#ifdef CORALNPU_VME_PW_BLK22
+        ScatterColumnPadded(ab, m, in_buf + static_cast<size_t>(p0 + m) * input_depth, input_depth);
+#else
         ScatterColumn(ab, 0, m, in_buf + static_cast<size_t>(p0 + m) * input_depth, input_depth);
+#endif
       }
     }
     if (!c.Wait())
@@ -226,14 +458,29 @@ bool RunVmeInputStationary(const VmeTilePlan &plan, const tflite::ConvParams &pa
   }
 
   const auto compute_chunk = [&](int slot, int cn) {
+#ifdef CORALNPU_VME_PW_BLK22
+    for (int pt = 0; pt < num_ptiles; pt += 2) {
+      const int p0      = pt * kTileDim;
+      const int rows0   = std::min(kTileDim, pixels - p0);
+      const bool pair   = pt + 1 < num_ptiles;
+      const int rows1   = pair ? std::min(kTileDim, pixels - p0 - kTileDim) : 0;
+      const int8_t *ab0 = a_blocks + static_cast<size_t>(pt) * a_tile_bytes;
+      const int8_t *ab1 = pair ? ab0 + a_tile_bytes : nullptr;
+      int8_t *out0      = out_buf[slot] + static_cast<size_t>(p0) * cn;
+      ComputeVmeSubtilePair(params, ab0, ab1, b_buf[slot], bias_buf[slot], sl_buf[slot],
+                            mult_buf[slot], sr_buf[slot], weights.k_padded, cn, rows0, rows1, accs,
+                            out0, out0 + static_cast<size_t>(kTileDim) * cn);
+    }
+#else
     for (int pt = 0; pt < num_ptiles; ++pt) {
       const int p0     = pt * kTileDim;
       const int rows   = std::min(kTileDim, pixels - p0);
-      const int8_t *ab = a_blocks + static_cast<size_t>(pt) * weights.k_padded * kTileDim;
+      const int8_t *ab = a_blocks + static_cast<size_t>(pt) * a_tile_bytes;
       ComputeVmeSubtile(params, ab, b_buf[slot], bias_buf[slot], sl_buf[slot], mult_buf[slot],
                         sr_buf[slot], weights.k_padded, cn, rows, accs,
                         out_buf[slot] + static_cast<size_t>(p0) * cn);
     }
+#endif  // CORALNPU_VME_PW_BLK22
   };
 
   if (buffers == 2) {
@@ -300,8 +547,8 @@ bool RunVmePixelTiled(const VmeTilePlan &plan, const tflite::ConvParams &params,
   const int chunk        = plan.channel_chunk;
   const int tp           = plan.pixels_per_tile;
   const int buffers      = plan.double_buffer ? 2 : 1;
-  const VmePixelTiledLayout l =
-      VmePixelTiledLayoutFor(input_depth, chunk, tp, buffers, plan.num_chunks > 1);
+  const VmePixelTiledLayout l = VmePixelTiledLayoutFor(
+      input_depth, chunk, tp, buffers, plan.num_chunks > 1, kARowBytes, kAccPixels);
 
   uint8_t *const base = TileArena();
   CopyChain c;
@@ -321,6 +568,25 @@ bool RunVmePixelTiled(const VmeTilePlan &plan, const tflite::ConvParams &params,
                               reinterpret_cast<int8_t *>(base + l.out_buf[1])};
 
   const auto compute_tile = [&](int slot, int np, int cn) {
+#ifdef CORALNPU_VME_PW_BLK22
+    const size_t a_tile_bytes = static_cast<size_t>(weights.k_padded) * kARowBytes;
+    for (int sub = 0; sub < np; sub += 2 * kTileDim) {
+      const int rows0 = std::min(kTileDim, np - sub);
+      const int rows1 = std::max(0, std::min(kTileDim, np - sub - kTileDim));
+      const int8_t *src = in_buf[slot] + static_cast<size_t>(sub) * input_depth;
+      for (int m = 0; m < rows0; ++m) {
+        ScatterColumnPadded(a_block, m, src + static_cast<size_t>(m) * input_depth, input_depth);
+      }
+      for (int m = 0; m < rows1; ++m) {
+        ScatterColumnPadded(a_block + a_tile_bytes, m,
+                            src + static_cast<size_t>(kTileDim + m) * input_depth, input_depth);
+      }
+      int8_t *out0 = out_buf[slot] + static_cast<size_t>(sub) * cn;
+      ComputeVmeSubtilePair(params, a_block, rows1 > 0 ? a_block + a_tile_bytes : nullptr, b_buf,
+                            bias_buf, sl_buf, mult_buf, sr_buf, weights.k_padded, cn, rows0, rows1,
+                            accs, out0, out0 + static_cast<size_t>(kTileDim) * cn);
+    }
+#else
     for (int sub = 0; sub < np; sub += kTileDim) {
       const int rows = std::min(kTileDim, np - sub);
       for (int m = 0; m < rows; ++m) {
@@ -331,6 +597,7 @@ bool RunVmePixelTiled(const VmeTilePlan &plan, const tflite::ConvParams &params,
                         weights.k_padded, cn, rows, accs,
                         out_buf[slot] + static_cast<size_t>(sub) * cn);
     }
+#endif  // CORALNPU_VME_PW_BLK22
   };
 
   for (int n0 = 0; n0 < output_depth; n0 += chunk) {
@@ -658,7 +925,8 @@ bool ConvPerChannelVmeTiledWithBudget(const tflite::ConvParams &params,
     return false;
   }
   const int pixels       = batches * output_height * output_width;
-  const VmeTilePlan plan = PlanVmePointwise(pixels, input_depth, weights.n, budget);
+  const VmeTilePlan plan =
+      PlanVmePointwise(pixels, input_depth, weights.n, budget, kARowBytes, kAccPixels);
   if (plan_out)
     *plan_out = plan;
   switch (plan.mode) {

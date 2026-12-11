@@ -77,6 +77,11 @@ volatile uint32_t load_m4_cycles    = 0;
 volatile uint32_t blk22_cycles      = 0;
 volatile uint32_t pad8_cycles       = 0;
 volatile uint32_t blk22pad8_cycles  = 0;
+volatile uint32_t blk22padA_cycles  = 0;
+volatile uint32_t blk22padA_mismatches = 0;
+volatile uint32_t ordBfirst_cycles  = 0;
+volatile uint32_t ordAllLd_cycles   = 0;
+volatile uint32_t ordPipe_cycles    = 0;
 }
 
 namespace {
@@ -310,6 +315,75 @@ uint32_t RunBlk22Pad8() {
   return t1 - t0;
 }
 
+// 2x2 blocking with only A padded (vl8re8 from a padded copy of a_block /
+// a_block2) and B compact (4 x 16 B loads per tile). Checked bit-exact.
+uint32_t RunBlk22PadA() {
+  Begin();
+  const uint32_t t0 = static_cast<uint32_t>(mcycle_read());
+  for (int s = 0; s < kSteps; ++s) {
+    const int8_t *b0 = b_group + s * 64;
+    asm volatile("vl8re8.v v0, (%0)\n vl8re8.v v8, (%1)\n" LD_B0("%2", 0) MM(4) MM(5)
+                     LD_B1("%3", 0) MM(6) MM(7)
+                 :
+                 : "r"(a_pad[0] + s * 128), "r"(a_pad[1] + s * 128), "r"(b0), "r"(b0 + kBTile),
+                   "i"(Mm(0, 0, 16)), "i"(Mm(1, 8, 16)), "i"(Mm(2, 0, 24)), "i"(Mm(3, 8, 24))
+                 : "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11",
+                   "v12", "v13", "v14", "v15", "v16", "v18", "v20", "v22", "v24", "v26", "v28",
+                   "v30", "memory");
+  }
+  const uint32_t t1 = static_cast<uint32_t>(mcycle_read());
+  return t1 - t0;
+}
+
+// Ordering variants of blk22padA (timing only).
+#define PADA_CLOBBERS                                                                         \
+  "t1", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12", "v13", \
+      "v14", "v15", "v16", "v18", "v20", "v22", "v24", "v26", "v28", "v30", "memory"
+uint32_t RunOrdBfirst() {  // B0 loads, A loads, 2 mm, B1 loads, 2 mm
+  Begin();
+  const uint32_t t0 = static_cast<uint32_t>(mcycle_read());
+  for (int s = 0; s < kSteps; ++s) {
+    const int8_t *b0 = b_group + s * 64;
+    asm volatile(LD_B0("%2", 0) "vl8re8.v v0, (%0)\n vl8re8.v v8, (%1)\n" MM(4) MM(5)
+                     LD_B1("%3", 0) MM(6) MM(7)
+                 :
+                 : "r"(a_pad[0] + s * 128), "r"(a_pad[1] + s * 128), "r"(b0), "r"(b0 + kBTile),
+                   "i"(Mm(0, 0, 16)), "i"(Mm(1, 8, 16)), "i"(Mm(2, 0, 24)), "i"(Mm(3, 8, 24))
+                 : PADA_CLOBBERS);
+  }
+  return static_cast<uint32_t>(mcycle_read()) - t0;
+}
+uint32_t RunOrdAllLd() {  // all loads, then 4 mm
+  Begin();
+  const uint32_t t0 = static_cast<uint32_t>(mcycle_read());
+  for (int s = 0; s < kSteps; ++s) {
+    const int8_t *b0 = b_group + s * 64;
+    asm volatile("vl8re8.v v0, (%0)\n vl8re8.v v8, (%1)\n" LD_B0("%2", 0) LD_B1("%3", 0) MM(4)
+                     MM(5) MM(6) MM(7)
+                 :
+                 : "r"(a_pad[0] + s * 128), "r"(a_pad[1] + s * 128), "r"(b0), "r"(b0 + kBTile),
+                   "i"(Mm(0, 0, 16)), "i"(Mm(1, 8, 16)), "i"(Mm(2, 0, 24)), "i"(Mm(3, 8, 24))
+                 : PADA_CLOBBERS);
+  }
+  return static_cast<uint32_t>(mcycle_read()) - t0;
+}
+uint32_t RunOrdPipe() {  // next step's B0 loads hoisted above this step's last 2 mm
+  Begin();
+  const uint32_t t0 = static_cast<uint32_t>(mcycle_read());
+  asm volatile(LD_B0("%0", 0) : : "r"(b_group) : PADA_CLOBBERS);
+  for (int s = 0; s < kSteps; ++s) {
+    const int8_t *b0 = b_group + s * 64;
+    asm volatile("vl8re8.v v0, (%0)\n vl8re8.v v8, (%1)\n" MM(5) MM(6) LD_B1("%3", 0)
+                     LD_B0("%2", 64) MM(7) MM(8)
+                 :
+                 : "r"(a_pad[0] + s * 128), "r"(a_pad[1] + s * 128), "r"(b0), "r"(b0 + kBTile),
+                   "r"(0), "i"(Mm(0, 0, 16)), "i"(Mm(1, 8, 16)), "i"(Mm(2, 0, 24)),
+                   "i"(Mm(3, 8, 24))
+                 : PADA_CLOBBERS);
+  }
+  return static_cast<uint32_t>(mcycle_read()) - t0;
+}
+
 uint32_t CountMismatches(const int32_t *x, const int32_t *y) {
   uint32_t bad = 0;
   for (int i = 0; i < kM * kN; ++i) bad += (x[i] != y[i]);
@@ -321,6 +395,7 @@ uint32_t CountMismatches(const int32_t *x, const int32_t *y) {
 int main() {
   uint32_t seed = 12345;
   for (auto &v : a_block) { seed = seed * 1664525u + 1013904223u; v = static_cast<int8_t>(seed >> 24); }
+  for (auto &v : a_block2) { seed = seed * 1664525u + 1013904223u; v = static_cast<int8_t>(seed >> 24); }
   for (auto &v : b_group) { seed = seed * 1664525u + 1013904223u; v = static_cast<int8_t>(seed >> 24); }
 
   k_steps     = kSteps;
@@ -351,6 +426,33 @@ int main() {
   mmonly_cycles   = RunMmOnly();
   load_m2_cycles  = RunLoadM2();
   load_m4_cycles  = RunLoadM4();
+  // Padded A copies: row k of tile t at a_pad[t] + 32 k (rest of each 32 B is pad).
+  for (int k = 0; k < kK; ++k) {
+    for (int m = 0; m < kM; ++m) {
+      a_pad[0][k * 32 + m] = a_block[k * kM + m];
+      a_pad[1][k * 32 + m] = a_block2[k * kM + m];
+    }
+  }
+  blk22padA_cycles = RunBlk22PadA();
+  StoreAcc(acc_test);  // slot 0: tile0 x ch0-15, 1: tile1 x ch0-15, 2: tile0 x ch16-31, 3: tile1 x ch16-31
+  {
+    uint32_t bad2 = 0;
+    for (int slot = 0; slot < 4; ++slot) {
+      const int8_t *a  = (slot & 1) ? a_block2 : a_block;
+      const int8_t *bt = b_group + (slot >> 1) * kBTile;
+      for (int m = 0; m < kM; ++m) {
+        for (int j = 0; j < 16; ++j) {
+          int32_t sum = 0;
+          for (int k = 0; k < kK; ++k) sum += a[k * kM + m] * bt[k * 16 + j];
+          bad2 += (sum != acc_test[m * kN + slot * 16 + j]);
+        }
+      }
+    }
+    blk22padA_mismatches = bad2;
+  }
+  ordBfirst_cycles = RunOrdBfirst();
+  ordAllLd_cycles  = RunOrdAllLd();
+  ordPipe_cycles   = RunOrdPipe();
   blk22_cycles     = RunBlk22();
   pad8_cycles      = RunPad8();
   blk22pad8_cycles = RunBlk22Pad8();

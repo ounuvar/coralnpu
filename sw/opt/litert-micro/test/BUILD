@@ -607,6 +607,8 @@ cc_test(
     for variant, lib in [
         ("", "//sw/opt/litert-micro:conv_vme_tiled_start"),
         ("_wait", "//sw/opt/litert-micro:conv_vme_tiled_wait"),
+        ("_blk22", "//sw/opt/litert-micro:conv_vme_tiled_blk22_start"),
+        ("_blk22_wait", "//sw/opt/litert-micro:conv_vme_tiled_blk22_wait"),
     ]
 ]
 
@@ -625,6 +627,8 @@ cc_test(
     for variant in [
         "",
         "_wait",
+        "_blk22",
+        "_blk22_wait",
     ]
 ]
 
@@ -1153,6 +1157,7 @@ coralnpu_v2_binary(
 
 coralflow_test(
     name = "vme_pw_microbench_sim_test",
+    size = "large",
     srcs = ["vme_pw_microbench.py"],
     elf = ":vme_pw_microbench.elf",
     hdl_toplevel = "VmeCoreMiniQmaccHighmemAxi",
@@ -1165,3 +1170,45 @@ coralflow_test(
         "@bazel_tools//tools/python/runfiles",
     ],
 )
+
+# Single-layer RTL timing of the VME pointwise kernel (default vs 2x2-blocked)
+# on MobileNet v1 1.0 L8 and L12 shapes. Build with
+# --//sw/opt/litert-micro:tile_budget_kb=384 (all data sits in the 1 MiB DTCM).
+[
+    coralnpu_v2_binary(
+        name = "conv_vme_layer_bench" + variant,
+        srcs = ["conv_vme_layer_bench.cc"],
+        dtcm_size_kbytes = 1024,
+        itcm_size_kbytes = 1024,
+        deps = [
+            lib,
+            "//sw/opt/litert-micro:row_tiled_core",
+            "//sw/opt/litert-micro:vme_tile_plan",
+            "//sw/utils",
+        ],
+    )
+    for variant, lib in [
+        ("", "//sw/opt/litert-micro:conv_vme_tiled_start"),
+        ("_blk22", "//sw/opt/litert-micro:conv_vme_tiled_blk22_start"),
+    ]
+]
+
+[
+    coralflow_test(
+        name = "conv_vme_layer_bench_sim_test" + variant,
+        size = "enormous",
+        srcs = ["conv_vme_layer_bench.py"],
+        elf = ":conv_vme_layer_bench%s.elf" % variant,
+        hdl_toplevel = "VmeCoreMiniQmaccHighmemAxi",
+        highmem = True,
+        main = "conv_vme_layer_bench.py",
+        targets = ["verilator"],
+        deps = [
+            "@bazel_tools//tools/python/runfiles",
+        ],
+    )
+    for variant in [
+        "",
+        "_blk22",
+    ]
+]
