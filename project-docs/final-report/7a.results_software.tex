@@ -1,27 +1,144 @@
 \subsection{Cycles and instructions}
 \label{sec:results-sw}
 % Owner: @AayushMerchant. Only the owner edits this file; send changes to them on #66.
+% Issues: #59 (stall counters, per-configuration table), #8 (idea 1 on RTL), #10 and #17 (F2 split).
 
-\begin{table}[t]
-  \caption{MobileNet v1 cycles and instructions per configuration (RTL
-  simulation). \TODO{commit for each row.}}
+Table~\ref{tab:cycles} gives full-model cycles, instructions and stalls
+for every configuration that runs on the core-only RTL models. Each run
+uses a Verilator ``highmem'' core with the stall counters, the pinned
+Linux toolchain, and the configuration's kernel flags, and gives the
+reference output scores. The 1.13~MB tensor arena does not fit in the
+1~MB DTCM, so it lives in the model's fixed-latency external memory.
+Configurations~4 and Ideal need the SoC's DMA engine, which the core-only
+models do not have, so they are measured on F2 only
+(Table~\ref{tab:f2}). None of these runs has the tie-rounding fix on
+(Section~\ref{sec:verification}).
+
+\begin{table*}[t]
+  \caption{MobileNet v1 on RTL simulation (Verilator, full model,
+    \texttt{Invoke}). Memory stalls are cycles in which the load/store
+    unit is busy and nothing dispatches; external waits are cycles spent
+    waiting on external memory. Shares are of the configuration's
+    cycles. Configurations~4 and Ideal run on F2 only.}
   \label{tab:cycles}
   \small
-  \begin{tabular}{@{}lrrrr@{}}
+  % Source: #59 issuecomment-7449690623 (B at a069da2f; S, 2, 1+2, 5 at 5ef21d1a) and
+  % #8 issuecomment-7388061571 (1 at 946865d9; its S column equals the S row exactly).
+  % Cores: RvvCoreMiniPerf*HighmemAxi; 5 on VmeCoreMiniPerfHighmemAxi (per-layer choice).
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
     \toprule
-    Config & Cycles & Speedup & Instructions & Stall cycles \\
+    Config & Cycles & vs B & vs S & Instructions & Memory stalls & External waits \\
     \midrule
-    B    & \tbd & 1.00$\times$ & \tbd & \tbd \\
-    1    & \tbd & \tbd & \tbd & \tbd \\
-    2    & \tbd & \tbd & \tbd & \tbd \\
-    1+2  & \tbd & \tbd & \tbd & \tbd \\
-    3    & \tbd & \tbd & \tbd & \tbd \\
-    4    & \tbd & \tbd & \tbd & \tbd \\
-    5    & \tbd & \tbd & \tbd & \tbd \\
-    All  & \tbd & \tbd & \tbd & \tbd \\
+    B   & 880.96\,M & 1.00$\times$ &              & 450.62\,M & 488.06\,M (55.4\%) & 164.51\,M (18.7\%) \\
+    S   &  68.26\,M & 12.9$\times$ &              &  28.72\,M &  38.45\,M (56.3\%) &  18.30\,M (26.8\%) \\
+    1   &  51.44\,M & 17.1$\times$ & $-$24.6\%    &  22.80\,M &  25.71\,M (50.0\%) &  11.98\,M (23.3\%) \\
+    2   &  65.16\,M & 13.5$\times$ & $-$4.5\%     &  27.71\,M &  36.30\,M (55.7\%) &  18.31\,M (28.1\%) \\
+    1+2 &  48.46\,M & 18.2$\times$ & $-$29.0\%    &  21.87\,M &  23.97\,M (49.5\%) &  11.98\,M (24.7\%) \\
+    5   &  52.41\,M & 16.8$\times$ & $-$23.2\%    &  21.83\,M &  26.90\,M (51.3\%) &  14.17\,M (27.0\%) \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+\paragraph{Vector code first.} At \texttt{baseline-v0} the convolutions
+run on TFLite's scalar reference kernel (Table~\ref{tab:profile}). Our
+vector kernels (S) cut the instruction count 15.7$\times$ and the cycles
+12.9$\times$, more than any hardware change. Every idea is therefore also
+measured against S, so that its gain is not mixed with the move to vector
+code.
+
+\paragraph{Idea 1.} The dot-product instruction cuts the cycles by 24.6\%
+and the instructions by 20.6\% against S. On the pointwise layers alone
+it cuts the cycles from 17.68\,M to 7.19\,M ($-$59.3\%), from $-$23\% on
+layer~2 to $-$69\% on the 14$\times$14$\times$128 layers; the first layer
+cannot use it, because its reduction is not laid out in contiguous groups
+of four. The cycles fall further than the instructions because external
+waits also fall, by 34.5\%, most likely because \texttt{dot4} packs the
+weights as INT8 instead of INT16, which halves the kernel's weight scratch
+in external memory.
+% Source: #8 issuecomment-7388061571 (per-layer bench on VmeCoreMiniPerfDot4HighmemAxi).
+
+\paragraph{Idea 2.} Fused requantization saves 1.0\,M instructions
+(3.5\%) and 4.5\% of the cycles. Its gain depends on how many MACs each
+output needs (Table~\ref{tab:types}): it cuts the cycles of the depthwise
+layers, with 9 MACs per output, by 21.1\%, and of the convolutions by
+8.4\%. Together, ideas~1 and~2 save 29.0\%; had the two been independent,
+they would save 28.0\%.
+
+\paragraph{Idea 5.} Choosing the engine per layer cuts the cycles by
+23.2\% against S. The same build with every convolution on the vector
+unit takes 68.25\,M cycles, the same as S, so adding the matrix engine
+does not slow the vector code down. Idea~1 changes the choice: with
+\texttt{dot4} the vector kernel beats the matrix engine on layers 2, 5
+and~7, while the matrix engine still wins from layer~10 on, by up to
+3.6$\times$. On F2, with \texttt{dot4} on, our rule (which still sends
+layers 5 and 7 to the matrix engine) saves only 3.3\% against idea~1
+alone; re-tuning the threshold for \texttt{dot4} builds is left open.
+% Source: #8 issuecomment-7388061571 (matrix column); 1+5 vs 1 on F2: #17 issuecomment-7534081458.
+
+\begin{table}[t]
+  \caption{Cycles and memory stalls per layer type (per-layer benchmark
+    on RTL, vector path, summed over layers).}
+  \label{tab:types}
+  \small
+  % Source: #59 issuecomment-7449690623 (5ef21d1a, mobilenet_kernel_bench_perf*).
+  \begin{tabular}{@{}llrrr@{}}
+    \toprule
+    Config & Type & Cycles & Instructions & Mem.\ stalls \\
+    \midrule
+    S   & conv      & 21.43\,M & 11.81\,M & 60.6\% \\
+        & depthwise &  6.08\,M &  3.83\,M & 46.0\% \\
+    2   & conv      & 19.63\,M & 11.21\,M & 60.5\% \\
+        & depthwise &  4.80\,M &  3.42\,M & 44.4\% \\
+    1+2 & conv      &  9.26\,M &  5.36\,M & 63.3\% \\
+        & depthwise &  4.80\,M &  3.42\,M & 44.4\% \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-\TODO{Per-layer cycles (a figure: cycles per layer, stacked by configuration),
-and per-kernel results for each layer shape.}
+\paragraph{Stalls.} About half of every configuration's cycles are
+memory stalls. The ideas cut stalls as well as instructions: with 1+2
+they fall by 37.6\% against S, from 56.3\% to 49.5\% of the cycles. On
+the convolutions, however, their share rises from 60.6\% to 63.3\%:
+compute shrank faster than memory traffic, so loads and stores are now the
+larger part of what remains, which is what idea~4 targets. The other
+counters stay small: waits on the TCMs are zero in every run, and fetch
+waits and a full vector queue each take under 0.5\% of the cycles.
+
+\paragraph{Simulation and F2 agree.} F2 runs the same SoC with real DDR4,
+so absolute cycles differ from simulation: B takes 871.37\,M cycles on F2
+(1.1\% fewer) and S 59.73\,M (12.5\% fewer). Every idea's gain against S
+is a few points larger on F2 but ranks the same: idea~1 28.1\% (24.6\%
+in simulation), idea~2 5.2\% (4.5\%), 1+2 33.2\% (29.0\%) and idea~5
+26.5\% (23.2\%).
+% Source: #17 issuecomment-7534081458 (final F2 table).
+
+\begin{table}[t]
+  \caption{Where the cycles go on F2: whole-model cycles split into the
+    15 convolutions, the 13 depthwise layers, and everything else (the
+    other operators and the interpreter).}
+  \label{tab:split}
+  \small
+  % Source: #10 issuecomment-7534081840 (F2 bundles ddceacd9, c98b282f, f3675c30).
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    Config & Total & Conv & Depthwise & Other \\
+    \midrule
+    S     & 59.73\,M & 30.96\,M & 7.53\,M & 21.24\,M \\
+    1+2   & 39.92\,M & 12.43\,M & 6.24\,M & 21.26\,M \\
+    4     & 52.08\,M & 22.63\,M & 8.26\,M & 21.19\,M \\
+    1+5   & 41.52\,M & 12.70\,M & 7.56\,M & 21.26\,M \\
+    Ideal & 38.34\,M & 10.17\,M & 6.90\,M & 21.26\,M \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\paragraph{Where the time goes now.} Table~\ref{tab:split} splits the F2
+runs by layer type. From S to Ideal the convolutions shrink 3.0$\times$,
+from 51.8\% of the cycles to 26.5\%. The other operators (padding,
+averaging, softmax and reshapes, none with an optimized kernel) and the
+interpreter take the same 21.2\,M cycles in every configuration, and are
+now 55.5\% of Ideal. The depthwise layers are 18.0\% of Ideal. Idea~4
+makes them slower, not faster: tiling raises their cycles by 9.7\%
+against S and by 10.7\% from 1+2 to Ideal. Ideal is the fastest
+configuration, at 38.34\,M cycles: 22.7$\times$ faster than B, 35.8\%
+faster than S and 4.0\% faster than 1+2 (Table~\ref{tab:f2}).
