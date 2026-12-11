@@ -2,7 +2,36 @@
 \label{sec:related}
 % Owner: @ounuvar. Only the owner edits this file; send changes to them on #66.
 
-\TODO{Other open accelerators and RISC-V ML extensions (for example
-Gemmini~\cite{Genc:Gemmini:2021}), dot-product instructions in other ISAs
-and the RISC-V Zvqdotq proposal, and optimized INT8 kernel
-libraries~\cite{Lai:CMSISNN:2018}.}
+\paragraph{Open accelerators.} Most deployed inference accelerators, such
+as Google's TPU~\cite{Jouppi:TPU:2017}, are closed, so changes to them can
+only be studied in simulation. Gemmini~\cite{Genc:Gemmini:2021} is an
+open systolic-array generator attached to a RISC-V core, built to evaluate
+such changes across the full stack, from the array to the software and
+the SoC. Coral NPU~\cite{CoralNPU:2025} is similar in being open end to
+end, but pairs the core with an RVV vector unit as well as a matrix
+engine, which is what lets us choose between the two per layer. Ara~\cite{Cavalcante:Ara:2020}
+is an open RVV vector processor with multiprecision arithmetic; like
+Coral NPU's vector unit, it implements the standard RISC-V vector
+extension~\cite{RISCV:V:2021}, which has no instruction for INT8 dot
+products or for TFLite-style requantization.
+
+\paragraph{Dot-product instructions.} Packed INT8 dot products are a
+standard way to speed up quantized inference on general-purpose cores.
+Arm's \texttt{SDOT} and \texttt{UDOT}~\cite{Arm:ARM:2024} and Intel's VNNI
+\texttt{VPDPBUSD}~\cite{Intel:SDM:2024} each sum four byte products into a
+32-bit accumulator lane, the same operation as idea~1. On RISC-V, XpulpNN~\cite{Garofalo:XpulpNN:2020}
+adds packed sub-byte dot products and multiply-accumulate-with-load
+instructions to a scalar core. For the vector extension, the draft
+Zvdot4a8i extension (formerly Zvqdotq) defines the four-way INT8 dot
+product we implemented; we adopt its encoding unchanged rather than define
+our own, so the official Spike simulator serves as the golden model.
+
+\paragraph{Kernel libraries.} CMSIS-NN~\cite{Lai:CMSISNN:2018} provides
+optimized INT8 kernels for Arm microcontrollers behind TensorFlow Lite
+Micro~\cite{David:TFLM:2021}, and Coral NPU's own LiteRT Micro kernels
+play the same role for its vector unit. Both follow the integer-only
+quantization scheme of Jacob et al.~\cite{Jacob:Quantization:2018}, whose
+rounding our fused requantization instruction reproduces exactly. Our
+work differs from these libraries in changing the hardware and the
+kernels together, and in measuring each change on an FPGA as well as in
+simulation.
