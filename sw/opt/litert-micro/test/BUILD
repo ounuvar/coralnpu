@@ -1137,3 +1137,31 @@ cc_test(
         "@com_google_googletest//:gtest_main",
     ],
 )
+
+# Pointwise VME inner-loop microbenchmark (base vs double-buffered operand
+# registers, plus load-only and matmul-only floors), cycles from RTL.
+coralnpu_v2_binary(
+    name = "vme_pw_microbench",
+    srcs = ["vme_pw_microbench.cc"],
+    dtcm_size_kbytes = 1024,
+    itcm_size_kbytes = 1024,
+    deps = [
+        "//sw/opt/litert-micro:vme_util",
+        "//sw/utils",
+    ],
+)
+
+coralflow_test(
+    name = "vme_pw_microbench_sim_test",
+    srcs = ["vme_pw_microbench.py"],
+    elf = ":vme_pw_microbench.elf",
+    hdl_toplevel = "VmeCoreMiniQmaccHighmemAxi",
+    highmem = True,
+    main = "vme_pw_microbench.py",
+    targets = [
+        "verilator",
+    ],
+    deps = [
+        "@bazel_tools//tools/python/runfiles",
+    ],
+)
