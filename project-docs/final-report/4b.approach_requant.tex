@@ -61,8 +61,9 @@ wrong (Section~\ref{sec:background}). The scalar reference model is written
 from TFLite's definition and checked against it before any instruction
 existed (Section~\ref{sec:verification}).
 
-\paragraph{Cost and effect.} At 50~MHz the change adds 4.9--5.3\,k LUTs
-(1.1--1.2\%), 119--143 flip-flops, no DSPs and no memory, and meets
-timing; the MAC unit loses about 3~ns of slack but keeps at least 5~ns of
-the 20~ns period. On the full model it cuts cycles by 4.5\% against S, and
+\paragraph{Cost and effect.} At 50~MHz the change adds 4,129 LUTs
+(0.9\%), 162 flip-flops, no DSPs and no memory, and meets timing; the MAC
+unit loses about 2~ns of slack but keeps 6.1~ns of the 20~ns period
+(Section~\ref{sec:results-hw}).
+% Source: #17 issuecomment-7494318092 (out-of-context re-run at 124d7a1b, tab:area). On the full model it cuts cycles by 4.5\% against S, and
 by 21\% on the depthwise layers (Section~\ref{sec:results-sw}).

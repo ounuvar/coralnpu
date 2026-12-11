@@ -3,7 +3,7 @@
 % Owner: @AayushMerchant. Only the owner edits this file; send changes to them on #66.
 % Issue #12 (closed). Kernels: #22, #38. Dispatcher: #47 (--//sw/opt/litert-micro:conv_engine_select).
 % Matrix engine: hdl/verilog/rvv/design/Zvt/, enableVme; core VmeCoreMiniHighmemAxi (ZVT_ON).
-% Numbers: #12 comments of 2026-11-05 (per layer), 2026-11-09 (area) and 2026-11-10 (with tflite_ties).
+% Numbers: #12 comments of 2026-11-05 (per layer), 2026-11-09 (area; superseded by the #17 re-run) and 2026-11-10 (with tflite_ties).
 
 The matrix engine is in the RTL but upstream has no TFLite Micro kernel
 that uses it. We wrote one for convolution and fully connected layers,
@@ -79,8 +79,10 @@ on layers 5 and 7 as well, so the threshold has to be re-tuned for those
 builds (Section~\ref{sec:results-sw}).
 
 \paragraph{Cost.} The matrix engine is the largest change in this project.
-Out of context on the VU47P at 50~MHz it adds 192\,k LUTs (+44\%), 32\,k
-flip-flops, 448 DSPs and 32 URAMs, and adds 0.10~W of vectorless dynamic
-power. It routes and meets timing at 50~MHz, faster than upstream's 30~MHz
-target for matrix builds; the worst path is in the scalar core's
-retirement buffer, as in the baseline, not in the engine.
+Out of context on the VU47P at 50~MHz it adds 195,576 LUTs (+44.7\%),
+31,939 flip-flops, 448 DSPs and 32 URAMs, and 0.098~W of vectorless
+power (Section~\ref{sec:results-hw}). It routes and meets timing at
+50~MHz, faster than upstream's 30~MHz target for matrix builds; the worst
+path runs from the scalar load/store unit into a vector reservation
+station, not through the engine.
+% Source: #17 issuecomment-7494318092 (out-of-context re-run at 124d7a1b, tab:area).
