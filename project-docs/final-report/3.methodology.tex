@@ -57,7 +57,9 @@ configuration~3 was not built.
     1+2  & both & S + both \\
     3    & not built (Section~\ref{sec:depthwise}) & \\
     4    & as B & S + \texttt{tiling\_dma} \\
+    1+4  & as 1 & 1 + \texttt{tiling\_dma} \\
     5    & \texttt{ZVT\_ON} & S + \texttt{conv\_engine\_select} \\
+    1+5  & as Ideal & 1 + \texttt{conv\_engine\_select} \\
     Ideal & \texttt{ZVT\_ON} + 1+2 & S + 1, 2, 4 and 5 \\
     \bottomrule
   \end{tabular*}
