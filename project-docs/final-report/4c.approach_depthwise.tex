@@ -3,6 +3,40 @@
 % Owner: @ounuvar. Only the owner edits this file; send changes to them on #66.
 % Issue #10: a software pass first, then the decision whether to build a unit.
 % Baseline kernel: sw/opt/litert-micro/depthwise_conv.cc.
+% Decision: #10 issuecomment-7533789738. Depthwise numbers on F2: #10 issuecomment-7534081840.
+% Kernel observations: #10 issuecomment-6669754851.
 
-\TODO{Why depthwise layers are slow on the vector unit, the software
-changes, and the decision on a dedicated unit with its reasoning.}
+\paragraph{The plan.} A depthwise layer filters each channel on its own,
+so its reduction has only nine taps per output instead of hundreds of
+input channels. That gives little work to amortize each load and each
+requantization over, and the taps are not contiguous within a vector
+element, so the dot-product instruction does not apply without
+repacking the input. The plan was a software pass over the upstream
+depthwise kernel first, and then a dedicated unit if depthwise still
+dominated.
+
+\paragraph{The numbers decided against a unit.} At \texttt{baseline-v0}
+the depthwise layers are only 0.7\% of the cycles, because they are the
+only layers upstream already vectorized (Table~\ref{tab:profile}). Once
+the convolutions were fast they became more important, and in the Ideal
+configuration on F2 the 13 depthwise layers take 6.90\,M of the
+38.34\,M cycles (18.0\%), at about a sixth of the convolutions' MAC
+rate. Even a depthwise unit that made them free would speed
+Ideal up by at most 38.34\,/\,(38.34 $-$ 6.90) = 1.22$\times$. That does
+not justify a new instruction or bus block, patches to both simulators,
+co-simulation and new FPGA images, so we built no unit and dropped
+configuration~3.
+
+\paragraph{What depthwise gets anyway.} The depthwise kernel ends in the
+same requantization code as the convolutions, so idea~2 applies to it and
+cuts its cycles by 21\% on RTL and by 17\% on F2. It is also tiled by
+idea~4, which on F2 makes it about 10\% slower
+(Section~\ref{sec:results-sw}).
+
+\paragraph{Software changes not made.} Reading the kernel showed two
+cheaper changes, each worth a few percent of the whole model at most. First, the fast interior kernel is used only for stride-1 layers, so every stride-2
+layer runs its interior on the generic path. Second, the interior kernel keeps
+the INT32 accumulators of the whole output patch, which limits how large
+a DMA tile can be. Strip-mining the accumulators by a few output rows
+would fix the second. Both would have needed a new flag, verification
+and another F2 session before the deadline, so we did not make them.

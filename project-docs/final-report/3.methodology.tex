@@ -54,11 +54,13 @@ configuration~3 was not built.
     S    & as B & \texttt{rvv\_conv} \\
     1    & \texttt{DOT4\_ON} & S + \texttt{dot4} \\
     2    & \texttt{REQUANT\_ON} & S + \texttt{fused\_requant} \\
-    1+2  & both & S + both \\
+    1+2  & 1 + \texttt{REQUANT\_ON} & 1 + \texttt{fused\_requant} \\
     3    & not built (Section~\ref{sec:depthwise}) & \\
     4    & as B & S + \texttt{tiling\_dma} \\
+    1+4  & as 1 & 1 + \texttt{tiling\_dma} \\
     5    & \texttt{ZVT\_ON} & S + \texttt{conv\_engine\_select} \\
-    Ideal & \texttt{ZVT\_ON} + 1+2 & S + 1, 2, 4 and 5 \\
+    1+5  & \texttt{ZVT\_ON} + 1+2 & 1 + \texttt{conv\_engine\_select} \\
+    Ideal & as 1+5 & S + 1, 2, 4 and 5 \\
     \bottomrule
   \end{tabular*}
 \end{table}

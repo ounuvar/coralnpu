@@ -10,8 +10,7 @@ that uses it. We wrote one for convolution and fully connected layers,
 measured every MobileNet convolution on both engines, and added a
 dispatcher that sends each layer to the faster one.
 
-\paragraph{Matrix kernel.} A convolution becomes a matrix product through
-im2col: each tile holds 16 output pixels as rows, with the filter taps and
+\paragraph{Matrix kernel.} A convolution becomes a matrix product through im2col, in which each tile holds 16 output pixels as rows, with the filter taps and
 input channels along the reduction dimension $K$. One $K$-step updates up
 to four INT32 accumulator tiles (64 output channels), reusing the input
 rows across them. The filter is packed once at prepare time, and the input
@@ -25,8 +24,7 @@ rows, so it stays on the vector unit.
 \paragraph{Which engine wins.} We ran all 15 convolutions with both kernels
 on the same \texttt{VmeCoreMiniHighmemAxi} build, with data in the DTCM
 (Table~\ref{tab:engine}). The two kernels give identical outputs on every
-layer. The matrix engine loses on the first two layers, which have 3 and 8
-input channels: its reduction dimension is mostly padding there, and the
+layer. The matrix engine loses on the first two layers, which have 3 and 8 input channels, because its reduction dimension is mostly padding there, and the
 vector kernel is 2.4$\times$ and 1.5$\times$ faster. From 16 input channels
 on, the matrix engine wins, and its lead grows with depth, to 10.6$\times$
 on layer 30. Depthwise layers do not map to a matrix product and stay on
@@ -61,10 +59,10 @@ the vector unit.
   \end{tabular}
 \end{table}
 
-\paragraph{Selection rule.} The dispatcher behind
-\texttt{conv\_engine\_select} is a static rule in the \texttt{CONV\_2D}
-kernel: layers with at least 16 input channels go to the matrix engine,
-the rest to the vector unit. No layer is close to the boundary (the nearest
+\paragraph{Selection rule.} The dispatcher is a static rule in the
+\texttt{CONV\_2D} kernel, turned on by the \texttt{conv\_engine\_select}
+flag, that sends layers with at least 16 input channels to the matrix
+engine and the rest to the vector unit. No layer is close to the boundary (the nearest
 is layer 5, where the matrix engine is 1.2$\times$ faster), so a threshold
 on input depth captures the whole table. On MobileNet it puts 13 of the 15
 convolutions on the matrix engine. Choosing per layer is 2.1$\times$ faster
@@ -75,8 +73,8 @@ tensor arena in external memory, it cuts cycles by 23\% against S
 
 The rule was measured against the INT16 vector kernel. With idea~1 the
 vector unit gets faster on pointwise layers, and it beats the matrix engine
-on layers 5 and 7 as well, so the threshold has to be re-tuned for those
-builds (Section~\ref{sec:results-sw}).
+on layers 5 and 7 as well, so for those builds the rule sends two layers
+to the slower engine (Section~\ref{sec:results-sw}).
 
 \paragraph{Cost.} The matrix engine is the largest change in this project.
 Out of context on the VU47P at 50~MHz it adds 195,576 LUTs (+44.7\%),

@@ -23,18 +23,18 @@ closes on the real device. Configurations~S and~4 change only software and there
   % Source: #17. DCP results in PR #79; AFIs created 2026-12-07 (5: afi-00f0d9cceb2f4366e).
   % F2 runs: #17 issuecomment-7498372778 (session 2026-12-07 22:27Z); All and the power soak:
   % #17 issuecomment-7504540931 (session 2026-12-08 03:00Z, bundles f3675c30).
-  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llrrlrrrr@{}}
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrlrrrr@{}}
     \toprule
-    Config & AFI (\texttt{agfi-}) & WNS (ns) & WHS (ns) & Correct & Cycles & vs B & Memory stalls & Energy (J) \\
+    Config & WNS (ns) & WHS (ns) & Correct & Cycles & vs B & Memory stalls & Energy (J) \\
     \midrule
-    B   & \texttt{0778d7e3946cffe9a} & +0.034 & +0.010 & yes & 871.37\,M & 1.00$\times$ & 483.00\,M (55.4\%) & 73.14 \\
-    S   & as B                       &        &        & yes & 59.73\,M & 14.6$\times$ & 32.65\,M (54.7\%) & 5.01 \\
-    1   & \texttt{07e5af5be46957094} & +0.015 & +0.010 & yes & 42.92\,M & 20.3$\times$ & 20.69\,M (48.2\%) & 3.61 \\
-    2   & \texttt{08f573946383d081e} & +0.082 & +0.010 & yes & 56.62\,M & 15.4$\times$ & 31.24\,M (55.2\%) & 4.79 \\
-    1+2 & \texttt{02aa1e4f6e784ab8e} & +0.023 & +0.010 & yes & 39.92\,M & 21.8$\times$ & 18.91\,M (47.4\%) & 3.37 \\
-    4   & as B                       &        &        & yes & 52.08\,M & 16.7$\times$ & 24.02\,M (46.1\%) & 4.37 \\
-    5   & \texttt{00e121aa18cda4109} & +0.002 & +0.010 & yes & 43.91\,M & 19.8$\times$ & 21.07\,M (48.0\%) & 3.77 \\
-    Ideal & \texttt{09a5945e77f6e5f79} & +0.016 & +0.010 & yes & 38.34\,M & 22.7$\times$ & 16.38\,M (42.7\%) & 3.30 \\
+    B   & +0.034 & +0.010 & yes & 871.37\,M & 1.00$\times$ & 483.00\,M (55.4\%) & 73.14 \\
+    S   & \multicolumn{2}{c}{as B} & yes & 59.73\,M & 14.6$\times$ & 32.65\,M (54.7\%) & 5.01 \\
+    1   & +0.015 & +0.010 & yes & 42.92\,M & 20.3$\times$ & 20.69\,M (48.2\%) & 3.61 \\
+    2   & +0.082 & +0.010 & yes & 56.62\,M & 15.4$\times$ & 31.24\,M (55.2\%) & 4.79 \\
+    1+2 & +0.023 & +0.010 & yes & 39.92\,M & 21.8$\times$ & 18.91\,M (47.4\%) & 3.37 \\
+    4   & \multicolumn{2}{c}{as B} & yes & 52.08\,M & 16.7$\times$ & 24.02\,M (46.1\%) & 4.37 \\
+    5   & +0.002 & +0.010 & yes & 43.91\,M & 19.8$\times$ & 21.07\,M (48.0\%) & 3.77 \\
+    Ideal & +0.016 & +0.010 & yes & 38.34\,M & 22.7$\times$ & 16.38\,M (42.7\%) & 3.30 \\
     \bottomrule
   \end{tabular*}
 \end{table*}

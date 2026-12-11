@@ -9,8 +9,7 @@ Coral NPU~\cite{CoralNPU:2025} is an open RISC-V core for edge machine
 learning, written in Chisel and SystemVerilog. Its scalar front end is an
 in-order, 4-wide superscalar RV32IMF core (with Zba, Zbb and Zicsr) with a
 retirement buffer, four ALUs and branch units, a 2-cycle multiplier and an
-FPU. Vector and matrix instructions are not executed in the front end: the
-scalar core decodes them only far enough to read scalar operands and then
+FPU. The front end does not execute vector and matrix instructions. It decodes them only far enough to read scalar operands and then
 hands them to a decoupled back end through an 8-entry command queue.
 
 \paragraph{Vector unit.} The RVV~1.0 back end (Zve32f in hardware, of
@@ -39,14 +38,46 @@ weights do not fit in the default memories; the tensor arena (1.13~MB) is
 still larger than the DTCM, so the full-model runs keep it in external
 memory.
 
-\TODO{Block diagram: front end, vector back end, matrix engine, LSU, ITCM/DTCM,
-external memory and DMA. Mark where ideas 1, 2, 4 and 5 sit.}
+Figure~\ref{fig:block} shows how these parts connect and where our
+changes act.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[font=\scriptsize, >=stealth,
+      blk/.style={draw, rounded corners=1pt, align=center, inner sep=2pt,
+        minimum height=0.8cm},
+      idea/.style={blk, fill=gray!25, thick}]
+    \node[blk, minimum width=2.3cm] (sc) at (0,0) {Scalar core\\RV32IMF, 4-wide};
+    \node[idea, minimum width=1.5cm] (mac) at (3.9,0.45) {MAC units\\ideas 1, 2};
+    \node[blk, minimum width=1.5cm] (alu) at (5.5,0.45) {ALUs, permute,\\reduction};
+    \node[idea, minimum width=3.1cm] (vme) at (4.7,-0.5)
+      {Matrix engine (Zvt)\\idea 5: chosen per layer};
+    \node[draw, dashed, fit=(mac)(alu)(vme), inner sep=3pt,
+      label={[font=\scriptsize]above:Vector back end (RVV, VLEN 128)}] (be) {};
+    \draw[->] (sc.east) -- node[above]{8-entry} node[below]{queue} (sc.east -| be.west);
+    \node[blk, minimum width=7.5cm, minimum height=0.5cm] (lsu) at (2.6,-1.6)
+      {Load/store unit (128-bit)};
+    \node[blk, minimum width=2.3cm] (tcm) at (0,-2.8) {ITCM, DTCM};
+    \node[idea, minimum width=1.9cm] (dma) at (2.6,-2.8) {DMA engine\\idea 4};
+    \node[blk, minimum width=2.4cm] (ext) at (5.15,-2.8) {External memory\\(DDR4 on F2)};
+    \draw[<->] (sc.south) -- (sc.south |- lsu.north);
+    \draw[<->] (be.south) -- (be.south |- lsu.north);
+    \draw[<->] (lsu.south -| tcm) -- (tcm.north);
+    \draw[<->] (lsu.south -| ext) -- node[right]{AXI} (ext.north);
+    \draw[<->] (tcm) -- (dma);
+    \draw[<->] (dma) -- (ext);
+  \end{tikzpicture}
+  \caption{Coral NPU as used in this project. Shaded blocks mark where the changes act, with ideas~1 and~2 in the vector MAC units, idea~4 in the DMA
+    engine that copies tiles between external memory and the DTCM, and
+    idea~5 as a per-layer choice between the vector unit and the matrix
+    engine.}
+  \label{fig:block}
+\end{figure}
 
 \subsection{Quantized inference on Coral NPU}
 % Sources: sw/opt/litert-micro/, accumulator_util.h, conv.cc, depthwise_conv.cc.
 MobileNet v1~\cite{Howard:MobileNets:2017} is run with INT8 weights and
-activations using integer-only arithmetic~\cite{Jacob:Quantization:2018}:
-each layer accumulates INT8 products into INT32, then requantizes the sum
+activations using integer-only arithmetic~\cite{Jacob:Quantization:2018}, in which each layer accumulates INT8 products into INT32, then requantizes the sum
 back to INT8. We use the 0.25-width, 224$\times$224 model from the
 upstream tests, run by TensorFlow Lite Micro~\cite{David:TFLM:2021}. It has
 15 regular convolutions (a 3$\times$3 stride-2 first layer, 13 pointwise
@@ -66,7 +97,7 @@ shift $s_c$:
 where SRDHM is the saturating rounding doubling high multiply, RDivPOT is a
 rounding right shift that rounds ties away from zero, $z_{\mathrm{out}}$ is
 the output zero point and $[q_{\min},q_{\max}]$ is the activation range.
-RVV has close but not identical instructions: \texttt{vsmul} matches SRDHM
+RVV has close but not identical instructions. \texttt{vsmul} matches SRDHM
 exactly, but \texttt{vssra} with round-to-nearest-up rounds ties toward
 $+\infty$, so the two differ on negative exact ties ($-1.5$ becomes $-2$ in
 TFLite and $-1$ with \texttt{vssra}). We found that the upstream kernels

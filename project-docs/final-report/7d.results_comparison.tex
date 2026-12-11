@@ -1,7 +1,81 @@
 \subsection{Discussion}
 \label{sec:results-discussion}
 % Owner: @ounuvar. Only the owner edits this file; send changes to them on #66.
+% Sources: final F2 table #17 issuecomment-7534081458 (cycles, energy); tab:area (#17
+% issuecomment-7494318092 and issuecomment-7507130032); F2 split #10 issuecomment-7534081840;
+% stall profile with data in DTCM: #59 issuecomment-6782730828; RTL stalls per type: #59 issuecomment-7449690623.
+% Speedup = S cycles / config cycles on F2. LUTs = added LUTs / B's 437,329. 1+5 and Ideal use
+% the Ideal image (1+2+5 hardware); 4 and S use B's image.
 
-\TODO{Speedup against area for each configuration (a figure), which changes
-combine well, and whether the design is compute-bound or bandwidth-bound
-after the changes.}
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        width=\columnwidth, height=0.72\columnwidth,
+        xmode=log, log basis x=10,
+        xmin=0.1, xmax=100,
+        ymin=0.95, ymax=1.65,
+        xlabel={Added LUTs over B (\%, log scale)},
+        ylabel={Speedup over S on F2},
+        xtick={0.1,1,10,100}, xticklabels={0.1,1,10,100},
+        tick label style={font=\footnotesize},
+        label style={font=\footnotesize},
+        grid=major, grid style={gray!25},
+        nodes near coords, point meta=explicit symbolic,
+        every node near coord/.append style={font=\footnotesize, anchor=west, xshift=1pt},
+      ]
+      \addplot[only marks, mark=*, mark size=1.8pt] coordinates {
+        (0.1,  1.000) [S]
+        (0.1,  1.147) [4]
+        (0.197, 1.392) [1]
+        (0.944, 1.055) [2]
+        (1.324, 1.496) [1+2]
+        (44.72, 1.360) [5]
+        (46.03, 1.439) [1+5]
+        (46.03, 1.558) [Ideal]
+      };
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Speedup over S on F2 against the LUTs each configuration's
+    hardware adds to B. S and 4 change only software and are drawn at the
+    left edge; 1+5 runs on the Ideal image.}
+  \label{fig:pareto}
+\end{figure}
+
+\paragraph{Speedup against area.} Figure~\ref{fig:pareto} plots each
+configuration's speedup over S on F2 against the hardware it adds. The
+two instructions are the efficient end of the trade-off, and together they give
+1.50$\times$ for 1.3\% more LUTs, no DSPs and no memory. The matrix engine
+gives 1.36$\times$ on its own, slightly less than idea~1 alone, but adds
+45\% more LUTs and more than doubles the DSPs. Tiling is software and
+gives 1.15$\times$ for nothing in area. Ideal is the fastest configuration
+(1.56$\times$), but only 4.0\% faster than 1+2, and it carries the matrix
+engine's area. If area matters, 1+2 is the better design point; Ideal is
+the right one only where the extra 4\% of cycles, and 2.1\% less
+energy, is worth a $\sim$45\% larger design.
+
+\paragraph{Which changes combine.} Ideas~1 and~2 combine well because
+they cut different instructions. On F2, 28.1\% and 5.2\% would give 31.8\%
+if independent, and together they give 33.2\%. Idea~1 overlaps with both
+ideas~4 and~5, because all three speed up the pointwise layers. On top of
+idea~1, the matrix engine adds only 3.3\% and tiling only 2.4\%. With
+\texttt{dot4} the vector unit beats the matrix engine on two of the
+layers the rule sends to it (5 and 7), and \texttt{dot4} leaves less
+compute to hide the tile copies behind. Each idea is worth far more against S than
+on top of idea~1, so measuring every combination, rather than each idea
+alone, was what showed this.
+
+\paragraph{Compute or memory bound?} On the convolutions, the core
+spends most of its time waiting on loads and stores, and more so after the changes. On RTL, memory stalls are 60.6\% of the convolution cycles in S
+and 63.3\% with 1+2, because the instructions shrink faster than the
+memory traffic. With all data in the DTCM the share is about the same
+(60\%) and the DTCM never refuses a request, so most of these stalls are
+load and store latency in the load/store unit rather than memory
+bandwidth; the counter is also an upper bound, since a stall cycle can
+overlap other waits. External memory adds to it, and tiling cuts the external
+waits by 70\% against S on F2. For the whole model, however, neither compute nor memory
+bandwidth is the limit any more. In Ideal the convolutions are only
+26.5\% of the cycles; the operators with no optimized kernel and the
+interpreter take 55.5\%, the same 21.2\,M cycles as in every other
+configuration (Table~\ref{tab:split}). Even free convolution and depthwise layers would
+speed Ideal up by at most 1.8$\times$.

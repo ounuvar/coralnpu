@@ -5,11 +5,44 @@
 % Shared framing only; each idea is in its own file (4a-4e). Each idea follows the same recipe:
 % spec, golden tests against TFLite, ISS support (Spike and MPACT), kernel, RTL, RTL tests,
 % measurement (CLAUDE.md, "Recipe for a new vector instruction").
+% Sources: the profile (#5 issuecomment-6611494882), stall counters (#59 issuecomment-7449690623),
+% idea 1 estimate (#8 issuecomment-7359384968).
 
-We made five changes, each behind its own switch.
-% Source: the profile (#5).
-\TODO{Why these five, from the profile: where the cycles go in conv,
-depthwise and requantization, and how much is memory stalls.}
+We made five changes, each behind its own switch. They follow from where
+MobileNet spends its time. At \texttt{baseline-v0} the convolutions take
+99.3\% of the cycles, running scalar code at 0.044 MACs per cycle
+(Table~\ref{tab:profile}), so the first step was software, with configuration~S giving them vector kernels. In S, three costs remain, and each idea
+targets one:
+\begin{itemize}
+  \item \textbf{Multiply-accumulate.} The pointwise layers' inner loop is
+    81\% of their instructions, and its widening multiply-accumulate does
+    four MACs per micro-op. Idea~1 adds an instruction that does four INT8
+    MACs per 32-bit lane (Section~\ref{sec:dot}); idea~5 moves the deep
+    layers to the matrix engine, which is in the RTL but unused by the
+    upstream kernels (Section~\ref{sec:engine}).
+  \item \textbf{Requantization.} Turning each INT32 sum back into INT8
+    takes nine vector instructions per output vector. Its share grows where
+    each output has few MACs: in the depthwise layers and once ideas~1
+    and~5 shrink the MACs. Idea~2 fuses it into two instructions
+    (Section~\ref{sec:requant}).
+  \item \textbf{Memory.} The 1.13~MB tensor arena lives in external
+    memory, and 56\% of S's cycles are memory stalls, 27\% waiting on
+    external memory. Idea~4 copies each layer through the 32~KB DTCM in
+    double-buffered DMA tiles (Section~\ref{sec:dma}).
+\end{itemize}
+Idea~3, a depthwise unit, was planned for the case where the depthwise
+layers dominated after the other changes; Section~\ref{sec:depthwise}
+explains why we did not build it.
+
+The new instructions (ideas~1 and~2) follow one recipe, which consists, in order, of a specification and scalar reference model; golden tests of the model against
+TFLite Micro; support in both instruction-set simulators, Spike and
+MPACT; a kernel that uses the instruction, checked on the simulator; the
+RTL, behind a \texttt{Parameters.scala} flag and a SystemVerilog define;
+RTL tests and co-simulation; and finally the measurements. Each step's check
+passes before the next starts, so the instruction-count gain is known
+before any hardware is written. Every kernel change sits behind a Bazel
+flag, so with every switch off, the design and the kernels are the
+baseline's.
 
 \input{4a.approach_dot_product}
 \input{4b.approach_requant}

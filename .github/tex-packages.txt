@@ -35,3 +35,5 @@ refcount
 xkeyval
 etoolbox
 iftex
+pgf
+pgfplots

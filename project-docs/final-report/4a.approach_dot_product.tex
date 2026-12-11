@@ -3,7 +3,65 @@
 % Owner: @ounuvar. Only the owner edits this file; send changes to them on #66.
 % Issue #8 (encoding decided on #7). Files: hdl/verilog/rvv/design/rvv_backend_mulmac.sv,
 % rvv_backend_mac_unit.sv, rvv_backend_decode_unit_ari.sv, hdl/chisel/src/coralnpu/rvv/RvvDecode.scala.
+% Spec: #8 issuecomment-7359384968; RTL plan: issuecomment-7365804235; PRs #71 (ISS), #72 (kernel),
+% #73 (RTL), #75 (co-simulation), #74 (tiled path).
 
-\TODO{The instruction: four INT8 products summed into an INT32 accumulator per
-32-bit lane. Encoding and why it is free, and the relation to Zvqdotq.
-Datapath changes in the MAC unit, and the kernel path that uses it.}
+\paragraph{What it replaces.} In configuration~S the pointwise
+convolution widens the INT8 inputs to INT16 and accumulates with
+\texttt{vwmacc}. Its inner loop takes 15 instructions per input channel
+for 64 MACs (four pixels by 16 output channels), and that loop is 81\% of
+the pointwise layers' instructions. Each \texttt{vwmacc} micro-op does
+only four MACs, because the products are widened to 32 bits.
+
+\paragraph{The instruction.} Idea~1 implements the draft RISC-V
+Zvdot4a8i extension (formerly Zvqdotq) as specified, rather than a new
+encoding. Its OPMVV and OPMVX \texttt{funct6} values (\texttt{101000},
+\texttt{101010}, \texttt{101100} and \texttt{101110}) are free in both of
+Coral NPU's decoders, and the pinned Spike already implements it, so the
+golden model existed before we started. For each 32-bit element,
+\texttt{vdot4a} multiplies the four byte pairs of \texttt{vs2} and
+\texttt{vs1} (or of the scalar \texttt{rs1} in the \texttt{.vx} form),
+sums the four products and adds the sum to the accumulator in \texttt{vd}:
+\[
+  \texttt{vd}[i] \mathrel{+}= \sum_{k=0}^{3} a_k[i] \cdot b_k[i] \pmod{2^{32}}.
+\]
+The four-product sum always fits in 19 bits, so there is no rounding or
+saturation; the accumulation wraps like \texttt{vmacc}. The instruction
+requires SEW~=~32 and follows the usual \texttt{vl}, tail and mask rules.
+All seven encodings (signed, unsigned and the two mixed forms) are in the
+simulators and the RTL, although MobileNet uses only the signed one.
+
+\paragraph{Kernel.} The pointwise kernel packs the weights once, at
+prepare time, as INT8 in groups of four input channels, so one 32-bit
+element holds four weights of one output channel; this halves the weight
+scratch against the INT16 kernel. One scalar load fetches four input
+channels of a pixel as \texttt{rs1}, and the input zero point is folded
+into the bias, so the kernel multiplies raw signed bytes. One loop
+iteration now covers four input channels, about a quarter of the
+instructions. The kernel needs the input depth to be a multiple of four,
+which holds for all 13 pointwise layers and the classifier. The first layer
+(3 input channels) and the depthwise layers, whose reductions are not
+contiguous in memory, keep their existing kernels. The tiled path of
+idea~4 calls the same kernel.
+
+\paragraph{Hardware.} The MAC unit already computes all sixteen 8$\times$8
+byte products of each 32-bit lane, with a signed flag per byte, to build
+the 32$\times$32 product. \texttt{vdot4a} needs only the four diagonal
+products. It reuses \texttt{vmacc}'s whole path. The decoder gives it
+\texttt{vmacc}'s operand settings, the first execute stage marks every
+byte as signed or unsigned, and the second stage adds the four products
+with a 4-input adder per lane and feeds the sum into \texttt{vmacc}'s
+existing accumulate in place of the 32-bit product. The adder sits in
+parallel with the longer 32-bit product sum, so no path gets a new
+logic level, and the latency is unchanged. One micro-op now does 16 MACs
+instead of four. As for idea~2, the Chisel front end needed no change, and
+everything is behind \texttt{enableDot4} (\texttt{DOT4\_ON}).
+
+\paragraph{Cost and effect.} Out of context at 50~MHz the instruction
+adds 860 LUTs (0.2\%), 24 flip-flops and no DSPs, and meets timing
+(Section~\ref{sec:results-hw}). On RTL it cuts the pointwise layers'
+cycles by 59.3\% and the full model's by 24.6\% against S; on F2 the full
+model runs 28.1\% faster (Section~\ref{sec:results-sw}). The instruction
+counts match the estimate made before any RTL existed, with 5.91\,M instructions saved against 5.93\,M estimated.
+% Sources: #17 issuecomment-7494318092 (area, 124d7a1b); #8 issuecomment-7388061571 (RTL);
+% #8 issuecomment-7362726193 (estimate vs measured instructions).

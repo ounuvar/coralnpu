@@ -6,17 +6,16 @@
 % Parameters.enableRequant / REQUANT_ON.
 
 \paragraph{What it replaces.} \texttt{PostprocessAcc} spends nine vector
-instructions per output vector: a bias add, a left shift, \texttt{vsmul},
+instructions per output vector, which are a bias add, a left shift, \texttt{vsmul},
 \texttt{vssra}, the offset add, two narrowing clips and a min and a max.
 Requantization runs once per output while the MACs run $K$ times, so its
-share is largest where $K$ is small: depthwise layers ($K = 9$), the
+share is largest where $K$ is small, as in the depthwise layers ($K = 9$), the
 shallow first convolutions and every layer whose MACs move to the matrix
 engine.
 
 \paragraph{Two instructions.} Both are OP-V instructions that require
 SEW~=~32, are maskable and follow the usual \texttt{vl}, \texttt{vstart},
-tail and mask rules. Neither reads \texttt{vxrm} nor writes
-\texttt{vxsat}: the rounding is fixed by TFLite, which has no saturation
+tail and mask rules. Neither reads \texttt{vxrm} nor writes \texttt{vxsat}, because the rounding is fixed by TFLite, which has no saturation
 flag.
 \begin{itemize}
   \item \texttt{vrequant.vv vd, vs2, vs1} (OPMVV, \texttt{funct6} =
@@ -32,8 +31,7 @@ flag.
     bounds, so it is set once per layer.
 \end{itemize}
 The kernel sequence becomes bias add, \texttt{vrequant},
-\texttt{vrqclamp} and two \texttt{vncvt} narrows: five instructions instead
-of nine. The multipliers and shifts stay in registers across a whole row of
+\texttt{vrqclamp} and two \texttt{vncvt} narrows, five instructions instead of nine. The multipliers and shifts stay in registers across a whole row of
 output pixels, and \texttt{vd} doubles as input and output like
 \texttt{vmacc}, so no extra moves are needed. GNU binutils has no mnemonic
 for either instruction, so the kernel emits them with \texttt{.insn}.
@@ -47,7 +45,7 @@ form would need a 4$\times$ narrowing register-group shape that RVV does
 not have.
 
 \paragraph{Hardware.} Both instructions run in the existing MAC units.
-\texttt{vrequant} reuses the \texttt{vsmul} multiplier: the left shift is
+\texttt{vrequant} reuses the \texttt{vsmul} multiplier. The left shift is
 added in the first execute stage, before the multiplier, and the
 tie-away-from-zero rounding shift in the second, after it. \texttt{vrqclamp}
 adds the offset and clamps in the second stage. The SystemVerilog decoder
@@ -65,5 +63,6 @@ existed (Section~\ref{sec:verification}).
 (0.9\%), 162 flip-flops, no DSPs and no memory, and meets timing; the MAC
 unit loses about 2~ns of slack but keeps 6.1~ns of the 20~ns period
 (Section~\ref{sec:results-hw}).
-% Source: #17 issuecomment-7494318092 (out-of-context re-run at 124d7a1b, tab:area). On the full model it cuts cycles by 4.5\% against S, and
+% Source: #17 issuecomment-7494318092 (out-of-context re-run at 124d7a1b, tab:area).
+On the full model it cuts cycles by 4.5\% against S, and
 by 21\% on the depthwise layers (Section~\ref{sec:results-sw}).

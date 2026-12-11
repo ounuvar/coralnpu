@@ -53,7 +53,5 @@ turns the DCP into an FPGA image (AFI). The same instance, switched to
 the f2.6xlarge type, loads each AFI and runs the smoke test and MobileNet.
 
 \paragraph{Initial results.} The baseline image ran the smoke test and MobileNet
-on F2 on the first session: 871,416,326 cycles for the full model, the
-same instruction count as \texttt{npusim} (446,731,497), all 28 layers
-equal to TFLite's reference kernels, and the expected output checksum. 
+on F2 in the first session. It took 871,416,326 cycles for the full model, retired the same number of instructions as \texttt{npusim} (446,731,497), matched TFLite's reference kernels on all 28 layers, and gave the expected output checksum. 
 Section~\ref{sec:results-f2} has every configuration.
