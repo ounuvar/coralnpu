@@ -1766,10 +1766,23 @@ static TfLiteStatus PrepareMatrixEngine(TfLiteContext *context, TfLiteNode *node
                                         OpDataConvCustom *data) {
   data->vme_weights = nullptr;
   if (input->type != kTfLiteInt8 || filter->type != kTfLiteInt8 ||
-      input->dims->data[3] < matrix_engine_min_input_depth || filter->data.int8 == nullptr ||
-      data->filter_zero_point != 0) {
+      filter->data.int8 == nullptr || data->filter_zero_point != 0) {
     return kTfLiteOk;
   }
+  const int in_d  = input->dims->data[3];
+  const int out_d = filter->dims->data[0];
+  const int fh    = filter->dims->data[1];
+  const int fw    = filter->dims->data[2];
+#if CORALNPU_VME_CONV3X3
+  const bool allow_3x3 = (fh == 3 && fw == 3 && fh * fw * in_d >= 16 && out_d >= 16);
+  if (in_d < matrix_engine_min_input_depth && !allow_3x3) {
+    return kTfLiteOk;
+  }
+#else
+  if (in_d < matrix_engine_min_input_depth) {
+    return kTfLiteOk;
+  }
+#endif  // CORALNPU_VME_CONV3X3
 #if CORALNPU_DOT4
   // A threshold of 0 (every layer on the matrix engine, for tests) overrides the dot4 rule.
   if (matrix_engine_min_input_depth > 0 &&

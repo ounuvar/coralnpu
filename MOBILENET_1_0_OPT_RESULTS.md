@@ -4,7 +4,9 @@ Real-hardware AWS `f2.6xlarge` (VU47P at 50 MHz) measurements of our pure-softwa
 
 ## Headline Results
 
-- **`Ideal-opt-glue` hits 53.84 M cycles (1.08 s at 50 MHz)** — **25.71x faster than `S`**, **10.84x faster than `1+2`**, **4.13x faster than untiled `Ideal`**, and **1.49x faster than `Ideal-opt`** (all bit-exact: checksum `0x24b584fd`, 28 conv/dw layers, 5,043,689 bytes checked, 0 `+1` ties, 0 mismatches).
+- **`Ideal-opt-conv0` hits 47.10 M cycles (0.94 s at 50 MHz — sub-second full-width MobileNet v1 1.0!)** — **29.39x faster than `S`**, **12.39x faster than `1+2`**, and **4.72x faster than untiled `Ideal`** (all bit-exact: checksum `0x24b584fd`, 28 conv/dw layers, 5,043,689 bytes checked, 0 `+1` ties, 0 mismatches).
+- **Target 4 (`Ideal-opt-conv0`, adds DTCM-staged Im2col + VME for `Conv0`):** Drops `Layer 0` (`3x3` s2) from `12.47 M` to **`5.72 M` cycles** (**2.18x** over `Ideal-opt-glue`, **10.44x** over `S`), cutting full-model cycles from `53.84 M` to **`47.10 M`**.
+- **`Ideal-opt-glue` hits 53.84 M cycles (1.08 s at 50 MHz)** — **25.71x faster than `S`**, **10.84x faster than `1+2`**, **4.13x faster than untiled `Ideal`**, and **1.49x faster than `Ideal-opt`**.
 - **External DDR4 waits (`extWait`) collapsed 250.6x (-99.6%) vs. `S`** (`1,104.70 M` -> `166.27 M` on `Ideal` -> `17.96 M` on `Ideal-opt` -> **`4.41 M` (`8.2%`) on `Ideal-opt-glue`**).
 - **Target 1 (`Ideal-dw-tile`, 512 KiB highmem DTCM tile budget):** Drops full-model cycles from `222.43 M` to `191.09 M` (**-31.35 M cycles**, **1.16x** over `Ideal`, **7.24x** over `S`), speeding up the 13 depthwise layers collectively by **2.87x** (`47.50 M` -> `16.53 M` cycles).
 - **Target 2 (`Ideal-opt`, adds dual-schedule VME pointwise DMA tiling):** Drops full-model cycles from `191.09 M` to `80.38 M` (**-110.71 M cycles**, **2.38x** over `Ideal-dw-tile`, **2.77x** over `Ideal`), speeding up all 14 pointwise layers collectively by **5.82x** (`133.11 M` -> `22.87 M` cycles; **54.4x** over `S`).
@@ -20,7 +22,8 @@ Real-hardware AWS `f2.6xlarge` (VU47P at 50 MHz) measurements of our pure-softwa
 | `Ideal` | `Ideal` (`agfi-09a5...`) | 222,431,851 | 4.45 s | 6.22x | 2.62x | 1.00x | 36,092,012 | 85.5% | 166.27 M (74.8%) | PASS (`0x24b584fd`) |
 | **`Ideal-dw-tile`** | `Ideal` (`agfi-09a5...`) | **191,085,185** | **3.82 s** | **7.24x** | **3.05x** | **1.16x** | 36,733,732 | 82.0% | 129.96 M (68.0%) | PASS (`0x24b584fd`) |
 | **`Ideal-opt`** | `Ideal` (`agfi-09a5...`) | 80,375,767 | 1.61 s | 17.22x | 7.26x | 2.77x | 37,204,778 | 58.6% | 17.96 M (22.3%) | PASS (`0x24b584fd`) |
-| **`Ideal-opt-glue`** | `Ideal` (`agfi-09a5...`) | **53,836,803** | **1.08 s** | **25.71x** | **10.84x** | **4.13x** | **30,104,282** | **54.5%** | **4.41 M (8.2%)** | PASS (`0x24b584fd`) |
+| **`Ideal-opt-glue`** | `Ideal` (`agfi-09a5...`) | 53,836,803 | 1.08 s | 25.71x | 10.84x | 4.13x | 30,104,282 | 54.5% | 4.41 M (8.2%) | PASS (`0x24b584fd`) |
+| **`Ideal-opt-conv0`** | `Ideal` (`agfi-09a5...`) | **47,098,524** | **0.94 s** | **29.39x** | **12.39x** | **4.72x** | **26,355,646** | **53.1%** | **4.43 M (9.4%)** | PASS (`0x24b584fd`) |
 
 Shell Vccint power read `4 W` avg / `4 W` max on both `Ideal-dw-tile` and `Ideal-opt`.
 
@@ -32,7 +35,8 @@ Shell Vccint power read `4 W` avg / `4 W` max on both `Ideal-dw-tile` and `Ideal
 | `Ideal` | 13.13 M (5.9%) | 47.50 M (21.4%) | 133.11 M (59.8%) | 28.69 M (12.9%) | 222.43 M |
 | `Ideal-dw-tile` | 12.47 M (6.5%) | 16.53 M (8.7%) | 133.40 M (69.8%) | 28.69 M (15.0%) | 191.09 M |
 | `Ideal-opt` | 12.47 M (15.5%) | 16.53 M (20.6%) | 22.87 M (28.5%) | 28.51 M (35.5%) | 80.38 M |
-| **`Ideal-opt-glue`** | **12.47 M (23.2%)** | **16.53 M (30.7%)** | **22.92 M (42.6%)** | **1.92 M (3.6%)** | **53.84 M** |
+| `Ideal-opt-glue` | 12.47 M (23.2%) | 16.53 M (30.7%) | 22.92 M (42.6%) | 1.92 M (3.6%) | 53.84 M |
+| **`Ideal-opt-conv0`** | **5.72 M (12.1%)** | **16.53 M (35.1%)** | **22.93 M (48.7%)** | **1.92 M (4.1%)** | **47.10 M** |
 
 ## Selected Per-Layer Highlights (`Ideal` -> `Ideal-opt`)
 

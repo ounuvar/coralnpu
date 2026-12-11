@@ -461,6 +461,172 @@ ConvVmeWeights ConvVmePrepare(const tflite::ConvParams &params, const int32_t *o
 }
 
 #ifdef CORALNPU_VME_TILING
+bool RunVmeConv3x3Dtcm(const tflite::ConvParams &params, const ConvVmeWeights &weights,
+                       const int32_t *output_multiplier, const tflite::RuntimeShape &input_shape,
+                       const int8_t *input_data, const tflite::RuntimeShape &output_shape,
+                       int8_t *output_data, uint32_t budget) {
+  const int batches       = input_shape.Dims(0);
+  const int input_height  = input_shape.Dims(1);
+  const int input_width   = input_shape.Dims(2);
+  const int input_depth   = input_shape.Dims(3);
+  const int output_height = output_shape.Dims(1);
+  const int output_width  = output_shape.Dims(2);
+  const int output_depth  = weights.n;
+  if (batches != 1 || batches != output_shape.Dims(0) || weights.filter_height != 3 ||
+      weights.filter_width != 3 || params.dilation_height_factor != 1 ||
+      params.dilation_width_factor != 1 || weights.k != 9 * input_depth) {
+    return false;
+  }
+
+  const int n_padded            = RoundUp(output_depth, kTileDim);
+  const int n_blocks            = n_padded / kTileDim;
+  const uint32_t chain_bytes    = CopyChain::StorageBytes(10);
+  const uint32_t b_bytes        = static_cast<uint32_t>(n_blocks * weights.k_padded * kTileDim);
+  const uint32_t bias_bytes     = RoundUp16(static_cast<uint32_t>(output_depth) * sizeof(int32_t));
+  const uint32_t mult_bytes     = RoundUp16(static_cast<uint32_t>(output_depth) * sizeof(int32_t));
+  const uint32_t shift_bytes    = RoundUp16(static_cast<uint32_t>(output_depth));
+  const uint32_t a_bytes        = RoundUp16(static_cast<uint32_t>(weights.k_padded * kTileDim));
+  const uint32_t accs_bytes     = static_cast<uint32_t>(kTileDim * n_padded * sizeof(int32_t));
+  const uint32_t in_bytes       = static_cast<uint32_t>(input_height * input_width * input_depth);
+  const uint32_t out_row_bytes  = static_cast<uint32_t>(output_width * output_depth);
+
+  auto align32 = [](uint32_t x) -> uint32_t { return (x + 31u) & ~31u; };
+  uint32_t off = align32(chain_bytes);
+  const uint32_t b_off    = off; off = align32(off + b_bytes);
+  const uint32_t bias_off = off; off = align32(off + bias_bytes);
+  const uint32_t mult_off = off; off = align32(off + mult_bytes);
+  const uint32_t sl_off   = off; off = align32(off + shift_bytes);
+  const uint32_t sr_off   = off; off = align32(off + shift_bytes);
+  const uint32_t a_off    = off; off = align32(off + a_bytes);
+  const uint32_t accs_off = off; off = align32(off + accs_bytes);
+  const uint32_t in_off   = off; off = align32(off + in_bytes);
+
+  if (off >= budget)
+    return false;
+  const uint32_t rem = budget - off;
+  // Choose double-buffered output strip of up to 8 rows.
+  int rows_per_strip = 8;
+  while (rows_per_strip > 1 && 2u * align32(rows_per_strip * out_row_bytes) > rem) {
+    rows_per_strip /= 2;
+  }
+  const uint32_t strip_bytes = align32(static_cast<uint32_t>(rows_per_strip) * out_row_bytes);
+  if (2u * strip_bytes > rem)
+    return false;
+  const uint32_t out_off[2] = {off, off + strip_bytes};
+
+  uint8_t *const base     = TileArena();
+  int8_t *const b_dtcm    = reinterpret_cast<int8_t *>(base + b_off);
+  int32_t *const bias_d   = reinterpret_cast<int32_t *>(base + bias_off);
+  int32_t *const mult_d   = reinterpret_cast<int32_t *>(base + mult_off);
+  uint8_t *const sl_d     = base + sl_off;
+  uint8_t *const sr_d     = base + sr_off;
+  int8_t *const a_block   = reinterpret_cast<int8_t *>(base + a_off);
+  int32_t *const accs     = reinterpret_cast<int32_t *>(base + accs_off);
+  int8_t *const in_dtcm   = reinterpret_cast<int8_t *>(base + in_off);
+  int8_t *const out_dtcm[2] = {reinterpret_cast<int8_t *>(base + out_off[0]),
+                               reinterpret_cast<int8_t *>(base + out_off[1])};
+
+  CopyChain c;
+  c.Init(base, 10);
+  DrainOnExit drain(c);
+
+  c.Clear();
+  bool ok = true;
+  ok &= c.Add(input_data, in_dtcm, in_bytes);
+  ok &= AddChunkWeights(c, weights, output_multiplier, 0, output_depth, b_dtcm, bias_d, mult_d,
+                        sl_d, sr_d);
+  if (!ok || !c.Run())
+    return false;
+
+  const int8_t pad_value = static_cast<int8_t>(-params.input_offset);
+  const int stride_h     = params.stride_height;
+  const int stride_w     = params.stride_width;
+  const int pad_h        = params.padding_values.height;
+  const int pad_w        = params.padding_values.width;
+  const int in_row_elems = input_width * input_depth;
+
+  int strip_idx = 0;
+  for (int y0 = 0; y0 < output_height; y0 += rows_per_strip, ++strip_idx) {
+    const int cur_rows     = std::min(rows_per_strip, output_height - y0);
+    const int strip_pixels = cur_rows * output_width;
+    const int buf          = strip_idx & 1;
+    int8_t *const dst_buf  = out_dtcm[buf];
+
+    for (int pix = 0; pix < strip_pixels; pix += kTileDim) {
+      const int m_count = std::min(kTileDim, strip_pixels - pix);
+      if (input_depth == 3) {
+        for (int m = 0; m < m_count; ++m) {
+          const int p_idx = pix + m;
+          const int out_y = y0 + p_idx / output_width;
+          const int out_x = p_idx % output_width;
+          const int in_y0 = out_y * stride_h - pad_h;
+          const int in_x0 = out_x * stride_w - pad_w;
+          int8_t *col     = a_block + m;
+          for (int ky = 0; ky < 3; ++ky) {
+            const int in_y = in_y0 + ky;
+            if (in_y >= 0 && in_y < input_height) {
+              const int8_t *row_ptr = in_dtcm + in_y * in_row_elems;
+              for (int kx = 0; kx < 3; ++kx) {
+                const int in_x = in_x0 + kx;
+                if (in_x >= 0 && in_x < input_width) {
+                  const int8_t *px = row_ptr + in_x * 3;
+                  col[0]           = px[0];
+                  col[kTileDim]    = px[1];
+                  col[2 * kTileDim] = px[2];
+                } else {
+                  col[0]            = pad_value;
+                  col[kTileDim]     = pad_value;
+                  col[2 * kTileDim] = pad_value;
+                }
+                col += 3 * kTileDim;
+              }
+            } else {
+              for (int t = 0; t < 9; ++t) {
+                col[t * kTileDim] = pad_value;
+              }
+              col += 9 * kTileDim;
+            }
+          }
+        }
+      } else {
+        for (int m = 0; m < m_count; ++m) {
+          const int p_idx = pix + m;
+          const int out_y = y0 + p_idx / output_width;
+          const int out_x = p_idx % output_width;
+          const int in_y0 = out_y * stride_h - pad_h;
+          const int in_x0 = out_x * stride_w - pad_w;
+          int k           = 0;
+          for (int ky = 0; ky < 3; ++ky) {
+            const int in_y = in_y0 + ky;
+            for (int kx = 0; kx < 3; ++kx) {
+              const int in_x = in_x0 + kx;
+              if (in_y >= 0 && in_y < input_height && in_x >= 0 && in_x < input_width) {
+                ScatterColumn(a_block, k, m, in_dtcm + (in_y * input_width + in_x) * input_depth,
+                              input_depth);
+              } else {
+                FillColumn(a_block, k, m, pad_value, input_depth);
+              }
+              k += input_depth;
+            }
+          }
+        }
+      }
+      ComputeVmeSubtile(params, a_block, b_dtcm, bias_d, sl_d, mult_d, sr_d, weights.k_padded,
+                        output_depth, m_count, accs, dst_buf + pix * output_depth);
+    }
+
+    if (strip_idx > 0 && !c.Wait())
+      return false;
+    c.Clear();
+    if (!c.Add(dst_buf, output_data + static_cast<size_t>(y0) * out_row_bytes,
+               static_cast<uint32_t>(cur_rows) * out_row_bytes)) {
+      return false;
+    }
+    c.Start();
+  }
+  return c.Wait();
+}
+
 bool ConvPerChannelVmeTiledWithBudget(const tflite::ConvParams &params,
                                       const ConvVmeWeights &weights,
                                       const int32_t *output_multiplier,
@@ -470,7 +636,13 @@ bool ConvPerChannelVmeTiledWithBudget(const tflite::ConvParams &params,
                                       uint32_t budget, VmeTilePlan *plan_out) {
   if (plan_out)
     *plan_out = VmeTilePlan{};
-  if (budget > kTileArenaBytes || weights.filter_height != 1 || weights.filter_width != 1 ||
+  if (budget > kTileArenaBytes)
+    return false;
+  if (weights.filter_height == 3 && weights.filter_width == 3) {
+    return RunVmeConv3x3Dtcm(params, weights, output_multiplier, input_shape, input_data,
+                             output_shape, output_data, budget);
+  }
+  if (weights.filter_height != 1 || weights.filter_width != 1 ||
       params.stride_height != 1 || params.stride_width != 1 || params.padding_values.height != 0 ||
       params.padding_values.width != 0) {
     return false;

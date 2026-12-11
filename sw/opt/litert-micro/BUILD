@@ -323,6 +323,9 @@ cc_library(
     }) + select({
         ":dot4_enabled": ["CORALNPU_DOT4=1"],
         "//conditions:default": [],
+    }) + select({
+        ":vme_conv3x3_enabled": ["CORALNPU_VME_CONV3X3=1"],
+        "//conditions:default": [],
     }),
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
     deps = [
@@ -571,6 +574,18 @@ bool_flag(
 config_setting(
     name = "vme_tiling_enabled",
     flag_values = {":vme_tiling": "True"},
+)
+
+# Dispatch 3x3 conv layers (e.g. MobileNet Conv0, in_d=3, k=27) to the DMA-staged
+# DTCM VME matrix-engine path. Off by default.
+bool_flag(
+    name = "vme_conv3x3",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "vme_conv3x3_enabled",
+    flag_values = {":vme_conv3x3": "True"},
 )
 
 # Matrix-engine (VME/Zvt) kernels for idea 5 (#12).
