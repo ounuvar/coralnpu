@@ -687,3 +687,38 @@ cc_library(
         "@tflite_micro//tensorflow/lite/micro/kernels:micro_ops",
     ],
 )
+
+# RVV + DMA-staged glue operators (QUANTIZE, MEAN) sharing TileArena.
+# Off by default so baseline/0.25 builds are unchanged.
+bool_flag(
+    name = "opt_glue_ops",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "opt_glue_ops_enabled",
+    flag_values = {":opt_glue_ops": "True"},
+)
+
+cc_library(
+    name = "glue_ops",
+    srcs = ["glue_ops.cc"],
+    hdrs = ["glue_ops.h"],
+    defines = select({
+        ":opt_glue_ops_enabled": ["CORALNPU_OPT_GLUE_OPS=1"],
+        "//conditions:default": [],
+    }),
+    local_defines = select({
+        ":tiling_dma_enabled": ["CORALNPU_DMA_TILING=1"],
+        "//conditions:default": [],
+    }),
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+    deps = [
+        ":dma_tile",
+        ":row_tiled_core",
+        "@tflite_micro//tensorflow/lite/kernels/internal:common",
+        "@tflite_micro//tensorflow/lite/kernels/internal:reference_base",
+        "@tflite_micro//tensorflow/lite/micro:op_resolvers",
+        "@tflite_micro//tensorflow/lite/micro/kernels:micro_ops",
+    ],
+)

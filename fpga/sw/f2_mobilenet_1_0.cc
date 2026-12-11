@@ -34,6 +34,7 @@
 #include "fpga/sw/uart.h"
 #include "sw/opt/litert-micro/conv.h"
 #include "sw/opt/litert-micro/depthwise_conv.h"
+#include "sw/opt/litert-micro/glue_ops.h"
 #include "sw/utils/perf_counters.h"
 #include "sw/utils/utils.h"
 #include "tensorflow/lite/micro/kernels/conv.h"
@@ -102,7 +103,34 @@ int8_t saved_output[kMaxLayerSize] __attribute__((section(".extbss"), aligned(16
 
 namespace {
 
+#ifdef CORALNPU_OPT_GLUE_OPS
+class OpResolver : public tflite::MicroMutableOpResolver<11> {
+ public:
+  OpResolver() {
+    quantize_reg_              = coralnpu_v2::opt::litert_micro::Register_QUANTIZE();
+    quantize_reg_.builtin_code = tflite::BuiltinOperator_QUANTIZE;
+    mean_reg_                  = coralnpu_v2::opt::litert_micro::Register_MEAN();
+    mean_reg_.builtin_code     = tflite::BuiltinOperator_MEAN;
+  }
+
+  const TFLMRegistration *FindOp(tflite::BuiltinOperator op) const override {
+    const TFLMRegistration *base = tflite::MicroMutableOpResolver<11>::FindOp(op);
+    if (base == nullptr)
+      return nullptr;
+    if (op == tflite::BuiltinOperator_QUANTIZE)
+      return &quantize_reg_;
+    if (op == tflite::BuiltinOperator_MEAN)
+      return &mean_reg_;
+    return base;
+  }
+
+ private:
+  TFLMRegistration quantize_reg_{};
+  TFLMRegistration mean_reg_{};
+};
+#else
 using OpResolver = tflite::MicroMutableOpResolver<11>;
+#endif
 using Invoke     = TfLiteStatus (*)(TfLiteContext *, TfLiteNode *);
 
 Invoke opt_conv = nullptr;
@@ -200,12 +228,12 @@ TfLiteStatus RegisterOps(OpResolver &op_resolver) {
   TF_LITE_ENSURE_STATUS(op_resolver.AddConv2D(conv));
   TF_LITE_ENSURE_STATUS(op_resolver.AddDepthwiseConv2D(dw));
   TF_LITE_ENSURE_STATUS(op_resolver.AddQuantize());
+  TF_LITE_ENSURE_STATUS(op_resolver.AddMean());
   TF_LITE_ENSURE_STATUS(op_resolver.AddReshape());
   TF_LITE_ENSURE_STATUS(op_resolver.AddAveragePool2D());
   TF_LITE_ENSURE_STATUS(op_resolver.AddSoftmax());
   TF_LITE_ENSURE_STATUS(op_resolver.AddStridedSlice());
   TF_LITE_ENSURE_STATUS(op_resolver.AddPad());
-  TF_LITE_ENSURE_STATUS(op_resolver.AddMean());
   TF_LITE_ENSURE_STATUS(op_resolver.AddShape());
   TF_LITE_ENSURE_STATUS(op_resolver.AddPack());
   return kTfLiteOk;
