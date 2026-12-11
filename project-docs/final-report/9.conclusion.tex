@@ -8,14 +8,11 @@
 We sped up INT8 MobileNet v1 on Coral NPU and ran every configuration on an
 AWS F2 FPGA. The Ideal configuration, which combines the dot-product
 instruction, fused requantization, DMA tiling and the per-layer engine
-choice, runs MobileNet in 38.34\,M cycles at 50~MHz: 22.7$\times$ faster
-than the unmodified design, 35.8\% faster than our vector kernels alone,
-and at 3.30~J per inference instead of 73.1~J. Every configuration builds
+choice, runs MobileNet in 38.34\,M cycles at 50~MHz. That is 22.7$\times$ faster than the unmodified design and 35.8\% faster than our vector kernels alone, at 3.30~J per inference instead of 73.1~J. Every configuration builds
 inside the F2 Shell, meets timing there, and matches TFLite on all 28
 convolution and depthwise layers.
 
-\paragraph{What worked.} The largest single step was software: the
-upstream convolutions fall back to scalar code, and our vector kernels
+\paragraph{What worked.} The largest single step was software. The upstream convolutions fall back to scalar code, and our vector kernels
 alone give 14.6$\times$ on F2. Of the hardware ideas, the two new vector
 instructions give the most for their cost. Together they cut the cycles
 by 33.2\% against S for 5.8\,k LUTs (1.3\%), no DSPs and no memory, and
@@ -26,8 +23,7 @@ doubles the DSPs, and on top of the dot-product instruction it adds only 3.3\%. 
 tiling gives 12.8\% over S, but only 2.4\% once the dot-product
 instruction is on.
 
-\paragraph{What did not.} A depthwise unit (idea~3) was not built: once
-the convolutions were fast, even a free depthwise layer would speed Ideal
+\paragraph{What did not.} A depthwise unit (idea~3) was not built, because once the convolutions were fast, even a free depthwise layer would speed Ideal
 up by at most 1.22$\times$, too little for a new instruction, two
 simulator patches and new FPGA images. DMA tiling makes the depthwise
 layers about 10\% slower, and gains little when the dot-product

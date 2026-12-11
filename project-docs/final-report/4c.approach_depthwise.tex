@@ -18,7 +18,7 @@ dominated.
 \paragraph{The numbers decided against a unit.} At \texttt{baseline-v0}
 the depthwise layers are only 0.7\% of the cycles, because they are the
 only layers upstream already vectorized (Table~\ref{tab:profile}). Once
-the convolutions were fast they became more important: in the Ideal
+the convolutions were fast they became more important, and in the Ideal
 configuration on F2 the 13 depthwise layers take 6.90\,M of the
 38.34\,M cycles (18.0\%), at about a sixth of the convolutions' MAC
 rate. Even a depthwise unit that made them free would speed
@@ -34,9 +34,8 @@ idea~4, which on F2 makes it about 10\% slower
 (Section~\ref{sec:results-sw}).
 
 \paragraph{Software changes not made.} Reading the kernel showed two
-cheaper changes, each worth a few percent of the whole model at most: the
-fast interior kernel is used only for stride-1 layers, so every stride-2
-layer runs its interior on the generic path; and the interior kernel keeps
+cheaper changes, each worth a few percent of the whole model at most. First, the fast interior kernel is used only for stride-1 layers, so every stride-2
+layer runs its interior on the generic path. Second, the interior kernel keeps
 the INT32 accumulators of the whole output patch, which limits how large
 a DMA tile can be. Strip-mining the accumulators by a few output rows
 would fix the second. Both would have needed a new flag, verification

@@ -11,8 +11,7 @@
 We made five changes, each behind its own switch. They follow from where
 MobileNet spends its time. At \texttt{baseline-v0} the convolutions take
 99.3\% of the cycles, running scalar code at 0.044 MACs per cycle
-(Table~\ref{tab:profile}), so the first step was software: configuration~S
-gives them vector kernels. In S, three costs remain, and each idea
+(Table~\ref{tab:profile}), so the first step was software, with configuration~S giving them vector kernels. In S, three costs remain, and each idea
 targets one:
 \begin{itemize}
   \item \textbf{Multiply-accumulate.} The pointwise layers' inner loop is
@@ -35,8 +34,7 @@ Idea~3, a depthwise unit, was planned for the case where the depthwise
 layers dominated after the other changes; Section~\ref{sec:depthwise}
 explains why we did not build it.
 
-The new instructions (ideas~1 and~2) follow one recipe, in order: a
-specification and scalar reference model; golden tests of the model against
+The new instructions (ideas~1 and~2) follow one recipe, which consists, in order, of a specification and scalar reference model; golden tests of the model against
 TFLite Micro; support in both instruction-set simulators, Spike and
 MPACT; a kernel that uses the instruction, checked on the simulator; the
 RTL, behind a \texttt{Parameters.scala} flag and a SystemVerilog define;

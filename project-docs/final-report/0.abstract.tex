@@ -3,19 +3,17 @@
 % One paragraph: the problem, what we changed, how we measured it, and the headline numbers.
 % Sources: final F2 table #17 issuecomment-7534081458; area #17 issuecomment-7494318092 and
 % issuecomment-7507130032.
-Google's Coral NPU is an open-source RISC-V machine-learning accelerator: a
-scalar RV32 core with a 128-bit vector unit and an optional matrix engine.
+Google's Coral NPU is an open-source RISC-V machine-learning accelerator built from a scalar RV32 core with a 128-bit vector unit and an optional matrix engine.
 We speed up quantized (INT8) MobileNet v1 inference on it. Because the
 upstream convolutions fall back to scalar code, we first give them vector
-kernels, and then evaluate five changes on top: an INT8 dot-product
+kernels, and then evaluate five further changes, namely an INT8 dot-product
 instruction, a fused requantization instruction, DMA tiling into the
 32~KB data memory, a per-layer choice between the vector unit and the
 matrix engine, and a depthwise-convolution unit, which the measurements
 showed was not worth building. Each change sits behind a switch, so every
-configuration can be compared with the unmodified design. We report each
-configuration on three axes: cycles, instructions and stalls from RTL
-simulation and from the FPGA; area, timing and power on the VU47P at
-50~MHz; and a correct MobileNet run on an AWS F2 FPGA. The best
+configuration can be compared with the unmodified design. We report each configuration's cycles, instructions and stalls from RTL
+simulation and from the FPGA, its area, timing and power on the VU47P at
+50~MHz, and a correct MobileNet run on an AWS F2 FPGA. The best
 configuration combines the other four changes and runs MobileNet in
 38.34\,M cycles on F2, 22.7$\times$ faster than the unmodified design and
 35.8\% faster than our vector kernels alone, at 3.30~J per inference.

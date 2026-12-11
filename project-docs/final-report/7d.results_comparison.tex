@@ -44,7 +44,7 @@
 
 \paragraph{Speedup against area.} Figure~\ref{fig:pareto} plots each
 configuration's speedup over S on F2 against the hardware it adds. The
-two instructions are the efficient end of the trade-off: together they give
+two instructions are the efficient end of the trade-off, and together they give
 1.50$\times$ for 1.3\% more LUTs, no DSPs and no memory. The matrix engine
 gives 1.36$\times$ on its own, slightly less than idea~1 alone, but adds
 45\% more LUTs and more than doubles the DSPs. Tiling is software and
@@ -55,7 +55,7 @@ the right one only where the extra 4\% of cycles, and 2.1\% less
 energy, is worth a $\sim$45\% larger design.
 
 \paragraph{Which changes combine.} Ideas~1 and~2 combine well because
-they cut different instructions: on F2, 28.1\% and 5.2\% would give 31.8\%
+they cut different instructions. On F2, 28.1\% and 5.2\% would give 31.8\%
 if independent, and together they give 33.2\%. Idea~1 overlaps with both
 ideas~4 and~5, because all three speed up the pointwise layers. On top of
 idea~1, the matrix engine adds only 3.3\% and tiling only 2.4\%. With
@@ -66,14 +66,13 @@ on top of idea~1, so measuring every combination, rather than each idea
 alone, was what showed this.
 
 \paragraph{Compute or memory bound?} On the convolutions, the core
-spends most of its time waiting on loads and stores, and more so after the
-changes: on RTL, memory stalls are 60.6\% of the convolution cycles in S
+spends most of its time waiting on loads and stores, and more so after the changes. On RTL, memory stalls are 60.6\% of the convolution cycles in S
 and 63.3\% with 1+2, because the instructions shrink faster than the
 memory traffic. With all data in the DTCM the share is about the same
 (60\%) and the DTCM never refuses a request, so most of these stalls are
 load and store latency in the load/store unit rather than memory
 bandwidth; the counter is also an upper bound, since a stall cycle can
-overlap other waits. External memory adds to it: tiling cuts the external
+overlap other waits. External memory adds to it, and tiling cuts the external
 waits by 70\% against S on F2. For the whole model, however, neither compute nor memory
 bandwidth is the limit any more. In Ideal the convolutions are only
 26.5\% of the cycles; the operators with no optimized kernel and the

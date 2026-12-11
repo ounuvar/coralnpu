@@ -59,7 +59,7 @@ in external memory.
 
 \paragraph{Idea 2.} Fused requantization saves 1.0\,M instructions
 (3.5\%) and 4.5\% of the cycles. Its gain depends on how many MACs each
-output needs (Table~\ref{tab:types}): it cuts the cycles of the depthwise
+output needs (Table~\ref{tab:types}), and it cuts the cycles of the depthwise
 layers, with 9 MACs per output, by 21.1\%, and of the convolutions by
 8.4\%. Together, ideas~1 and~2 save 29.0\%; had the two been independent,
 they would save 28.0\%.
@@ -67,8 +67,7 @@ they would save 28.0\%.
 \paragraph{Idea 5.} Choosing the engine per layer cuts the cycles by
 23.2\% against S. The same build with every convolution on the vector
 unit takes 68.25\,M cycles, the same as S, so adding the matrix engine
-does not slow the vector code down. Idea~1 changes the choice: with
-\texttt{dot4} the vector kernel beats the matrix engine on layers 2, 5
+does not slow the vector code down. Idea~1 changes the choice, because with \texttt{dot4} the vector kernel beats the matrix engine on layers 2, 5
 and~7, while the matrix engine still wins from layer~10 on, by up to
 3.6$\times$. On F2, with \texttt{dot4} on, our rule (which still sends
 layers 5 and 7 to the matrix engine) saves only 3.3\% against idea~1
@@ -96,24 +95,21 @@ alone.
 \end{table}
 
 \paragraph{Stalls.} About half of every configuration's cycles are
-memory stalls. The ideas cut stalls as well as instructions: with 1+2
-they fall by 37.6\% against S, from 56.3\% to 49.5\% of the cycles. On
-the convolutions, however, their share rises from 60.6\% to 63.3\%:
-compute shrank faster than memory traffic, so loads and stores are now the
-larger part of what remains, which is what idea~4 targets. The other
-counters stay small: waits on the TCMs are zero in every run, and fetch
+memory stalls. The ideas cut stalls as well as instructions, and with 1+2 they fall by 37.6\% against S, from 56.3\% to 49.5\% of the cycles. On
+the convolutions, however, their share rises from 60.6\% to 63.3\%, because compute shrank faster than memory traffic, so loads and stores are now the
+larger part of what remains, which is what idea~4 targets. The other counters stay small, as waits on the TCMs are zero in every run, and fetch
 waits and a full vector queue each take under 0.5\% of the cycles.
 
 \paragraph{Simulation and F2 agree.} F2 runs the same SoC with real DDR4,
-so absolute cycles differ from simulation: B takes 871.37\,M cycles on F2
+so absolute cycles differ from simulation. B takes 871.37\,M cycles on F2
 (1.1\% fewer) and S 59.73\,M (12.5\% fewer). Every idea's gain against S
-is a few points larger on F2 but ranks the same: idea~1 28.1\% (24.6\%
+is a few points larger on F2 but ranks the same. Idea~1 gives 28.1\% (24.6\%
 in simulation), idea~2 5.2\% (4.5\%), 1+2 33.2\% (29.0\%) and idea~5
 26.5\% (23.2\%).
 % Source: #17 issuecomment-7534081458 (final F2 table).
 
 \begin{table}[t]
-  \caption{Where the cycles go on F2: whole-model cycles split into the
+  \caption{Where the cycles go on F2, with whole-model cycles split into the
     15 convolutions, the 13 depthwise layers, and everything else (the
     other operators and the interpreter).}
   \label{tab:split}
@@ -138,7 +134,7 @@ from 51.8\% of the cycles to 26.5\%. The other operators (padding,
 averaging, softmax and reshapes, none with an optimized kernel) and the
 interpreter take the same 21.2\,M cycles in every configuration, and are
 now 55.5\% of Ideal. The depthwise layers are 18.0\% of Ideal. Idea~4
-makes them slower, not faster: tiling raises their cycles by 9.7\%
+makes them slower, not faster, since tiling raises their cycles by 9.7\%
 against S and by 10.7\% from 1+2 to Ideal. Ideal is the fastest
-configuration, at 38.34\,M cycles: 22.7$\times$ faster than B, 35.8\%
+configuration, at 38.34\,M cycles, which is 22.7$\times$ faster than B, 35.8\%
 faster than S and 4.0\% faster than 1+2 (Table~\ref{tab:f2}).

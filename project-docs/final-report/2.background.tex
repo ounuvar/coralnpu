@@ -9,8 +9,7 @@ Coral NPU~\cite{CoralNPU:2025} is an open RISC-V core for edge machine
 learning, written in Chisel and SystemVerilog. Its scalar front end is an
 in-order, 4-wide superscalar RV32IMF core (with Zba, Zbb and Zicsr) with a
 retirement buffer, four ALUs and branch units, a 2-cycle multiplier and an
-FPU. Vector and matrix instructions are not executed in the front end: the
-scalar core decodes them only far enough to read scalar operands and then
+FPU. The front end does not execute vector and matrix instructions. It decodes them only far enough to read scalar operands and then
 hands them to a decoupled back end through an 8-entry command queue.
 
 \paragraph{Vector unit.} The RVV~1.0 back end (Zve32f in hardware, of
@@ -68,8 +67,7 @@ changes act.
     \draw[<->] (tcm) -- (dma);
     \draw[<->] (dma) -- (ext);
   \end{tikzpicture}
-  \caption{Coral NPU as used in this project. Shaded blocks are where the
-    changes act: ideas~1 and~2 in the vector MAC units, idea~4 in the DMA
+  \caption{Coral NPU as used in this project. Shaded blocks mark where the changes act, with ideas~1 and~2 in the vector MAC units, idea~4 in the DMA
     engine that copies tiles between external memory and the DTCM, and
     idea~5 as a per-layer choice between the vector unit and the matrix
     engine.}
@@ -79,8 +77,7 @@ changes act.
 \subsection{Quantized inference on Coral NPU}
 % Sources: sw/opt/litert-micro/, accumulator_util.h, conv.cc, depthwise_conv.cc.
 MobileNet v1~\cite{Howard:MobileNets:2017} is run with INT8 weights and
-activations using integer-only arithmetic~\cite{Jacob:Quantization:2018}:
-each layer accumulates INT8 products into INT32, then requantizes the sum
+activations using integer-only arithmetic~\cite{Jacob:Quantization:2018}, in which each layer accumulates INT8 products into INT32, then requantizes the sum
 back to INT8. We use the 0.25-width, 224$\times$224 model from the
 upstream tests, run by TensorFlow Lite Micro~\cite{David:TFLM:2021}. It has
 15 regular convolutions (a 3$\times$3 stride-2 first layer, 13 pointwise
@@ -100,7 +97,7 @@ shift $s_c$:
 where SRDHM is the saturating rounding doubling high multiply, RDivPOT is a
 rounding right shift that rounds ties away from zero, $z_{\mathrm{out}}$ is
 the output zero point and $[q_{\min},q_{\max}]$ is the activation range.
-RVV has close but not identical instructions: \texttt{vsmul} matches SRDHM
+RVV has close but not identical instructions. \texttt{vsmul} matches SRDHM
 exactly, but \texttt{vssra} with round-to-nearest-up rounds ties toward
 $+\infty$, so the two differ on negative exact ties ($-1.5$ becomes $-2$ in
 TFLite and $-1$ with \texttt{vssra}). We found that the upstream kernels

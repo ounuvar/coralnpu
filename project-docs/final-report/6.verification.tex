@@ -5,8 +5,7 @@
 % Correctness before speed: every kernel is checked against the TFLite Micro reference kernels
 % before it is timed (CLAUDE.md).
 
-Every change is checked for correctness before it is timed, at four levels:
-a reference model against TFLite, the instruction-set simulators (ISS), the
+Every change is checked for correctness before it is timed, at four levels, which are a reference model against TFLite, the instruction-set simulators (ISS), the
 RTL, and the full model. A change also has to leave the design unchanged
 with its switch off.
 
@@ -20,8 +19,7 @@ ties of both signs, saturation, shifts from $-31$ to $+10$ and zero
 multipliers, with no mismatches. For idea~1 a host pointwise convolution
 built the way the kernel works was compared byte by byte with TFLite's
 \texttt{ConvPerChannel} on every MobileNet pointwise shape, every input
-offset and extreme values. We checked that the tests can fail: replacing
-idea~2's tie rounding with \texttt{vssra}'s makes 6 of its 9 tests fail.
+offset and extreme values. We checked that the tests can fail, since replacing idea~2's tie rounding with \texttt{vssra}'s makes 6 of its 9 tests fail.
 
 \paragraph{Instruction-set simulators.} Each instruction is added to both
 ISS models, Spike and MPACT (\texttt{npusim}), as a patch file named after
@@ -32,8 +30,7 @@ reference model on random values, ties, saturation, out-of-range shifts,
 LMUL up to 8 and masking.
 
 \paragraph{Kernels.} The kernels that use the new instructions are compiled
-behind flags and checked on \texttt{npusim} against TFLite's reference
-kernels: the convolution tests, the 15 MobileNet convolution shapes, the
+behind flags and checked on \texttt{npusim} against TFLite's reference kernels in the convolution tests, the 15 MobileNet convolution shapes, the
 depthwise test and the matrix-engine tests, each with the flag off and on.
 The DMA-tiled paths of idea~4 are checked tile by tile at DTCM budgets
 from 2 to 24~KB.
@@ -48,12 +45,11 @@ mismatches. Because the matrix engine widens structures shared with the
 vector unit, every RVV change is built and tested with and without
 \texttt{ZVT\_ON}. With the switch off, the generated RTL of every existing
 core is unchanged (logically identical, apart from Chisel's temporary wire
-names). The stall counters are checked the same way: with them on,
+names). The stall counters are checked the same way, and with them on,
 \texttt{mcycle} is the same as with them off on the same program.
 
 \paragraph{Rounding.} Writing idea~2's reference model showed that
-upstream's vector kernels are not bit-exact with TFLite: they round
-negative ties toward $+\infty$ (Section~\ref{sec:background}). The upstream
+upstream's vector kernels are not bit-exact with TFLite, because they round negative ties toward $+\infty$ (Section~\ref{sec:background}). The upstream
 tests could not see this, because they all use an output zero point of
 $-128$, which clamps every negative tie to $-128$. We kept
 \texttt{baseline-v0} as tagged and put the fix behind its own flag
@@ -61,8 +57,7 @@ $-128$, which clamps every negative tie to $-128$. We kept
 on, every kernel matches TFLite on ties, and the tests use other output
 offsets. Of the timed runs, only the per-layer engine comparison
 (Table~\ref{tab:engine}) has the fix on. The full-model runs in
-Section~\ref{sec:results}, on RTL and on F2, are built without it: those
-with idea~2 match TFLite on ties anyway, because the instruction rounds
+Section~\ref{sec:results}, on RTL and on F2, are built without it. Those with idea~2 match TFLite on ties anyway, because the instruction rounds
 as TFLite does, and the others round like upstream, which MobileNet never
 exposes (see below).
 
@@ -80,7 +75,7 @@ full model never exercises a negative tie; the tile tests above, with other
 offsets, are the ones that do.
 
 The final check for every configuration is the
-F2 run (Section~\ref{sec:results-f2}): each one runs the whole model on the
+F2 run (Section~\ref{sec:results-f2}), in which each one runs the whole model on the
 FPGA, gives the reference output, and matches TFLite's reference kernels on
 all 28 layers.
 % Source: F2 #17 issuecomment-7534081458.

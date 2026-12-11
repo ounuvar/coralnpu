@@ -6,9 +6,7 @@
 
 Small, efficient accelerators bring neural-network inference to
 battery-powered devices. Google's Coral NPU~\cite{CoralNPU:2025} is one
-of the few whose full design is open: RISC-V cores, a vector unit and a
-matrix engine, with a TensorFlow Lite Micro~\cite{David:TFLM:2021}
-software stack. Because both the hardware and the kernels are open, a
+of the few whose full design is open, from its RISC-V cores, vector unit and matrix engine to its TensorFlow Lite Micro~\cite{David:TFLM:2021} software stack. Because both the hardware and the kernels are open, a
 change can be made on either side and measured end to end.
 
 % Sources: the profile (#5 issuecomment-6611494882) and the stall counters (#59
@@ -22,7 +20,7 @@ activations do not fit in the 32~KB data memory. The hardware has a
 vector unit and a matrix engine that the convolutions do not use, and no
 instruction suited to INT8 dot products or to requantization. We first
 give the convolutions vector kernels, which alone is 12.9$\times$ faster
-in simulation, and then attack what is left: the multiply-accumulate
+in simulation, and then attack what is left, which is the multiply-accumulate
 loop, the requantization after it, and the memory traffic.
 
 \paragraph{Contributions.}

@@ -47,7 +47,7 @@ idea~4 calls the same kernel.
 \paragraph{Hardware.} The MAC unit already computes all sixteen 8$\times$8
 byte products of each 32-bit lane, with a signed flag per byte, to build
 the 32$\times$32 product. \texttt{vdot4a} needs only the four diagonal
-products. It reuses \texttt{vmacc}'s whole path: the decoder gives it
+products. It reuses \texttt{vmacc}'s whole path. The decoder gives it
 \texttt{vmacc}'s operand settings, the first execute stage marks every
 byte as signed or unsigned, and the second stage adds the four products
 with a 4-input adder per lane and feeds the sum into \texttt{vmacc}'s
@@ -62,7 +62,6 @@ adds 860 LUTs (0.2\%), 24 flip-flops and no DSPs, and meets timing
 (Section~\ref{sec:results-hw}). On RTL it cuts the pointwise layers'
 cycles by 59.3\% and the full model's by 24.6\% against S; on F2 the full
 model runs 28.1\% faster (Section~\ref{sec:results-sw}). The instruction
-counts match the estimate made before any RTL existed: 5.91\,M
-instructions saved, against 5.93\,M estimated.
+counts match the estimate made before any RTL existed, with 5.91\,M instructions saved against 5.93\,M estimated.
 % Sources: #17 issuecomment-7494318092 (area, 124d7a1b); #8 issuecomment-7388061571 (RTL);
 % #8 issuecomment-7362726193 (estimate vs measured instructions).
