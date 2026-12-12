@@ -112,6 +112,10 @@ class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0, var xlen
   // vdot4asu, vdot4aus) in the RVV backend (DOT4_ON). Requires enableRvv.
   var enableDot4 = false
 
+  // Idea 3 (#10): quad-widening signed INT8xINT8->INT32 MAC instruction
+  // (vqmacc.vv) in the RVV backend (QMACC_ON). Requires enableRvv.
+  var enableQmacc = false
+
   // #59: cycle counters for memory stalls at mhpmcounter3 and up (see
   // PerfCounters in scalar/Csr.scala). Measurement only; off leaves the RTL
   // unchanged.

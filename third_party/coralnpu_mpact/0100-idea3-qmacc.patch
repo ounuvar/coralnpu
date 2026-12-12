@@ -1,0 +1,175 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Orhan Unuvar <orhan.unuvar@utexas.edu>
+Date: Thu, 10 Dec 2026 21:35:00 -0600
+Subject: [PATCH] Add quad-widening INT8xINT8->INT32 MAC instruction (vqmacc.vv)
+
+Idea 3 (#10) in ounuvar/coralnpu: decoder entries in coralnpu_v2.bin_fmt and
+coralnpu_v2.isa for vqmacc.vv (OPMVV, funct6=111001, SEW=32, LMUL>=1),
+semantics in coralnpu_v2_qmacc_instructions.cc.
+---
+ sim/BUILD                             | 13 ++++++++
+ sim/coralnpu_v2.bin_fmt               |  2 ++
+ sim/coralnpu_v2.isa                   |  5 +++
+ sim/coralnpu_v2_qmacc_instructions.cc | 43 +++++++++++++++++++++++++++
+ sim/coralnpu_v2_qmacc_instructions.h  | 31 +++++++++++++++++++
+ 5 files changed, 94 insertions(+)
+ create mode 100644 sim/coralnpu_v2_qmacc_instructions.cc
+ create mode 100644 sim/coralnpu_v2_qmacc_instructions.h
+
+diff --git a/sim/BUILD b/sim/BUILD
+index 5c21b61..a1b2c3d 100755
+--- a/sim/BUILD
++++ b/sim/BUILD
+@@ -278,6 +278,18 @@ cc_library(
+     ],
+ )
+ 
++cc_library(
++    name = "coralnpu_v2_qmacc_instructions",
++    srcs = ["coralnpu_v2_qmacc_instructions.cc"],
++    hdrs = ["coralnpu_v2_qmacc_instructions.h"],
++    copts = ["-O3"],
++    deps = [
++        "@com_google_mpact-riscv//riscv:riscv_state",
++        "@com_google_mpact-riscv//riscv:riscv_v",
++        "@mpact-sim//mpact/sim/generic:instruction",
++    ],
++)
++
+ mpact_isa_decoder(
+     name = "coralnpu_v2_isa",
+     src = "coralnpu_v2.isa",
+@@ -290,6 +302,7 @@ mpact_isa_decoder(
+     deps = [
+         ":coralnpu_v2_instructions",
+         ":coralnpu_v2_dot4_instructions",
++        ":coralnpu_v2_qmacc_instructions",
+         ":coralnpu_v2_requant_instructions",
+         "@abseil-cpp//absl/functional:bind_front",
+         "@com_google_mpact-riscv//riscv:riscv_bitmanip_instructions",
+diff --git a/sim/coralnpu_v2.bin_fmt b/sim/coralnpu_v2.bin_fmt
+index 1e89c3e..d4e5f60 100755
+--- a/sim/coralnpu_v2.bin_fmt
++++ b/sim/coralnpu_v2.bin_fmt
+@@ -727,6 +727,8 @@ instruction group RiscVZve32xInst32[32] : Inst32Format {
+   vdot4a_vv   : VArith : func6 == 0b101'100, func3 == 0b010, opcode == 0b101'0111;
+   vdot4a_vx   : VArith : func6 == 0b101'100, func3 == 0b110, opcode == 0b101'0111;
+   vdot4aus_vx : VArith : func6 == 0b101'110, func3 == 0b110, opcode == 0b101'0111;
++  // Quad-widening INT8xINT8->INT32 MAC (vqmacc.vv), CoralNPU idea 3 (#10).
++  vqmacc_vv   : VArith : func6 == 0b111'001, func3 == 0b010, opcode == 0b101'0111;
+   vmacc_vv    : VArith : func6 == 0b101'101, func3 == 0b010, opcode == 0b101'0111;
+   vmacc_vx    : VArith : func6 == 0b101'101, func3 == 0b110, opcode == 0b101'0111;
+   vnmsac_vv   : VArith : func6 == 0b101'111, func3 == 0b010, opcode == 0b101'0111;
+diff --git a/sim/coralnpu_v2.isa b/sim/coralnpu_v2.isa
+index 4af3a4e..7c8d9e0 100755
+--- a/sim/coralnpu_v2.isa
++++ b/sim/coralnpu_v2.isa
+@@ -752,6 +752,7 @@ slot riscv_zve32x {
+     #include "absl/functional/bind_front.h"
+     #include "sim/coralnpu_v2_requant_instructions.h"
+     #include "sim/coralnpu_v2_dot4_instructions.h"
++    #include "sim/coralnpu_v2_qmacc_instructions.h"
+   }
+   default size = 4;
+   default latency = 0;
+@@ -1615,6 +1616,10 @@ slot riscv_zve32x {
+     vdot4aus_vx{: vs2, rs1, vd, vmask: vd},
+       disasm: "vdot4aus.vx", "%vd, %vs2, %rs1, %vmask",
+       semfunc: "&::coralnpu::sim::CoralNPUV2Vdot4aus";
++    // Quad-widening INT8xINT8->INT32 MAC, idea 3 (#10).
++    vqmacc_vv{: vs2, vs1, vd, vmask: vd},
++      disasm: "vqmacc.vv", "%vd, %vs2, %vs1, %vmask",
++      semfunc: "&::coralnpu::sim::CoralNPUV2Vqmacc";
+     vmacc_vv{: vs2, vs1, vd, vmask: vd},
+       disasm: "vmacc.vv", "%vd, %vs2, %vs1, %vmask",
+       semfunc: "&::mpact::sim::riscv::Vmacc";
+diff --git a/sim/coralnpu_v2_qmacc_instructions.cc b/sim/coralnpu_v2_qmacc_instructions.cc
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/sim/coralnpu_v2_qmacc_instructions.cc
+@@ -0,0 +1,45 @@
++// Copyright 2026 Google LLC
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++#include "sim/coralnpu_v2_qmacc_instructions.h"
++
++#include <cstdint>
++
++#include "mpact/sim/generic/instruction.h"
++#include "riscv/riscv_state.h"
++#include "riscv/riscv_vector_instruction_helpers.h"
++#include "riscv/riscv_vector_state.h"
++
++namespace coralnpu::sim {
++
++using ::mpact::sim::generic::Instruction;
++using ::mpact::sim::riscv::RiscVState;
++using ::mpact::sim::riscv::RiscVTernaryVectorOp;
++
++void CoralNPUV2Vqmacc(const Instruction* inst) {
++  auto* rv_vector = static_cast<RiscVState*>(inst->state())->rv_vector();
++  if (rv_vector->selected_element_width() != 4 ||
++      rv_vector->vector_length_multiplier() < 8) {
++    rv_vector->set_vector_exception();
++    return;
++  }
++  RiscVTernaryVectorOp<int32_t, int8_t, int8_t>(
++      rv_vector, inst, [](int8_t vs2, int8_t vs1, int32_t vd) -> int32_t {
++        const int32_t prod = static_cast<int32_t>(vs2) * static_cast<int32_t>(vs1);
++        return static_cast<int32_t>(static_cast<uint32_t>(vd) +
++                                    static_cast<uint32_t>(prod));
++      });
++}
++
++}  // namespace coralnpu::sim
+diff --git a/sim/coralnpu_v2_qmacc_instructions.h b/sim/coralnpu_v2_qmacc_instructions.h
+new file mode 100644
+index 0000000..2222222
+--- /dev/null
++++ b/sim/coralnpu_v2_qmacc_instructions.h
+@@ -0,0 +1,31 @@
++// Copyright 2026 Google LLC
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     https://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++#ifndef SIM_CORALNPU_V2_QMACC_INSTRUCTIONS_H_
++#define SIM_CORALNPU_V2_QMACC_INSTRUCTIONS_H_
++
++#include "mpact/sim/generic/instruction.h"
++
++namespace coralnpu::sim {
++
++// Quad-widening signed INT8xINT8->INT32 MAC (CoralNPU idea 3,
++// ounuvar/coralnpu#10). Requires SEW=32 and LMUL in {1, 2, 4, 8}.
++// Golden model: sw/opt/litert-micro/qmacc_ref.h in coralnpu.
++//
++// vqmacc.vv vd, vs2, vs1: vd[i] += (int32_t)vs2[i] * (int32_t)vs1[i] (mod 2^32)
++void CoralNPUV2Vqmacc(const mpact::sim::generic::Instruction* inst);
++
++}  // namespace coralnpu::sim
++
++#endif  // SIM_CORALNPU_V2_QMACC_INSTRUCTIONS_H_
+-- 
+2.50.1
