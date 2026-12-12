@@ -2,50 +2,48 @@
 \label{sec:approach}
 % Owner: @ounuvar. Only the owner edits this file; send changes to them on #66.
 
-% Shared framing only; each idea is in its own file (4a-4e). Each idea follows the same recipe:
-% spec, golden tests against TFLite, ISS support (Spike and MPACT), kernel, RTL, RTL tests,
-% measurement (CLAUDE.md, "Recipe for a new vector instruction").
-% Sources: the profile (#5 issuecomment-6611494882), stall counters (#59 issuecomment-7449690623),
-% idea 1 estimate (#8 issuecomment-7359384968).
 
-We made five changes, each behind its own switch. They follow from where
-MobileNet spends its time. At \texttt{baseline-v0} the convolutions take
-99.3\% of the cycles, running scalar code at 0.044 MACs per cycle
-(Table~\ref{tab:profile}), so the first step was software, with configuration~S giving them vector kernels. In S, three costs remain, and each idea
-targets one:
-\begin{itemize}
-  \item \textbf{Multiply-accumulate.} The pointwise layers' inner loop is
-    81\% of their instructions, and its widening multiply-accumulate does
-    four MACs per micro-op. Idea~1 adds an instruction that does four INT8
-    MACs per 32-bit lane (Section~\ref{sec:dot}); idea~5 moves the deep
-    layers to the matrix engine, which is in the RTL but unused by the
-    upstream kernels (Section~\ref{sec:engine}).
-  \item \textbf{Requantization.} Turning each INT32 sum back into INT8
-    takes nine vector instructions per output vector. Its share grows where
-    each output has few MACs: in the depthwise layers and once ideas~1
-    and~5 shrink the MACs. Idea~2 fuses it into two instructions
-    (Section~\ref{sec:requant}).
-  \item \textbf{Memory.} The 1.13~MB tensor arena lives in external
-    memory, and 56\% of S's cycles are memory stalls, 27\% waiting on
-    external memory. Idea~4 copies each layer through the 32~KB DTCM in
-    double-buffered DMA tiles (Section~\ref{sec:dma}).
-\end{itemize}
-Idea~3, a depthwise unit, was planned for the case where the depthwise
-layers dominated after the other changes; Section~\ref{sec:depthwise}
-explains why we did not build it.
+\subsection{Fixing the software baseline}
+\label{sec:baseline}
+The first bottleneck was a dispatch rule. The upstream regular
+convolution kernel selected vector code only for $4\times4$ filters.
+MobileNet uses $3\times3$ for Conv0 and $1\times1$ for the pointwise
+layers, so all 15 regular convolutions ran scalar reference code.
+The 13 depthwise layers already had a vector path
+(Table~\ref{tab:profile}).
 
-The new instructions (ideas~1 and~2) follow one recipe, which consists, in order, of a specification and scalar reference model; golden tests of the model against
-TFLite Micro; support in both instruction-set simulators, Spike and
-MPACT; a kernel that uses the instruction, checked on the simulator; the
-RTL, behind a \texttt{Parameters.scala} flag and a SystemVerilog define;
-RTL tests and co-simulation; and finally the measurements. Each step's check
-passes before the next starts, so the instruction-count gain is known
-before any hardware is written. Every kernel change sits behind a Bazel
-flag, so with every switch off, the design and the kernels are the
-baseline's.
+\begin{table}[t]
+\centering
+\caption{Kernel selection for the 28 convolution layers. The final
+column includes the software and hardware changes described below.}
+\label{tab:profile}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Layer group & B & S & Final \\
+\midrule
+Conv0 (1) & Scalar & RVV & Matrix via im2col \\
+Pointwise (14) & Scalar & RVV & Matrix \\
+Depthwise (13) & RVV & RVV & RVV with \texttt{vqmacc.vv} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We added RVV kernels for both missing shapes. For a pointwise layer,
+each output channel takes a dot product of the same input pixel with
+a different row of weights. Our vector kernel computes several output
+channels together and reuses the input across them. With no change to
+the FPGA image, inference fell from 562.87 to 27.68 seconds.
+This $20.3\times$ software gain sets the starting point for the hardware
+experiments.
+
+In S, the 14 pointwise layers still consumed 1,244.52 million of
+1,384.09 million cycles. We first reduced the instructions needed for
+each dot product and its output conversion. We then tested how much
+more we could gain by reusing operands across pixels.
 
 \input{4a.approach_dot_product}
-\input{4b.approach_requant}
+\input{fullwidth-4b.approach_requant}
+\input{fullwidth-4e.approach_engine_select}
+\input{fullwidth-4d.approach_dma_tiling}
 \input{4c.approach_depthwise}
-\input{4d.approach_dma_tiling}
-\input{4e.approach_engine_select}

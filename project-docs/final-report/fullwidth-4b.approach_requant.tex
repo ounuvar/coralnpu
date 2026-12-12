@@ -1,0 +1,78 @@
+% Proposed revision of 4b.approach_requant.tex for #66. Original owner file retained.
+\subsection{Fused requantization instructions}
+\label{sec:requant}
+% Owner: @AayushMerchant. Only the owner edits this file; send changes to them on #66.
+% Issue #9 (spec in the step 1 comment; ISS #32; kernel #33; RTL #49). Rounding: #7, #23.
+% Reference model: sw/opt/litert-micro/requant_ref.h. Flags: --//sw/opt/litert-micro:fused_requant,
+% Parameters.enableRequant / REQUANT_ON.
+
+\paragraph{What it replaces.} After accumulating $K$ products,
+the kernel converts the sum back to INT8. The original sequence
+uses nine vector instructions per output vector. It adds the bias,
+shifts left, multiplies with \texttt{vsmul}, shifts right with
+\texttt{vssra}, adds the output offset, narrows twice and applies
+the lower and upper limits. This fixed cost matters most when
+$K$ is small. In a depthwise layer, $K$ is only nine.
+
+\paragraph{Two instructions.} We reduced the sequence from nine
+instructions to five. The first new instruction, \texttt{vrequant},
+rescales each accumulator using its channel's multiplier and shift.
+The second, \texttt{vrqclamp}, adds the output offset and clamps
+the result to the activation range. The kernel still adds the bias
+before these operations and narrows the result with two
+\texttt{vncvt} instructions afterward.
+
+\begin{itemize}
+  \item \texttt{vrequant.vv vd, vs2, vs1} (OPMVV, \texttt{funct6} =
+    \texttt{010011}) implements the scaling in
+    Equation~\ref{eq:requant}. Register \texttt{vd} holds the accumulators
+    and receives the result. Register \texttt{vs2} supplies the per-channel
+    Q31 multipliers and \texttt{vs1} supplies the shifts, clamped to
+    $[-31,31]$. The left
+    shift wraps, the high multiply saturates, and the right shift rounds
+    ties away from zero.
+  \item \texttt{vrqclamp.vx vd, vs2, rs1} (OPMVX, \texttt{funct6} =
+    \texttt{010001}) takes its input from \texttt{vs2} and writes the
+    clamped result to \texttt{vd}. We pack the 16-bit offset and the two
+    8-bit bounds into \texttt{rs1} once per layer.
+\end{itemize}
+Both instructions use OP-V with SEW~=~32, support masking and
+follow the usual \texttt{vl}, \texttt{vstart}, tail and mask rules.
+TFLite specifies the rounding rule and has no saturation flag, so
+neither instruction reads \texttt{vxrm} or writes \texttt{vxsat}.
+
+The multipliers and shifts stay in registers across a whole row of
+output pixels, and \texttt{vd} doubles as input and output like
+\texttt{vmacc}, so no extra moves are needed. GNU binutils has no mnemonic
+for either instruction, so the kernel emits them with \texttt{.insn}.
+
+\paragraph{Alternatives.} A single instruction with the offset and clamp in
+a new CSR would save one more instruction per vector, but a new CSR touches
+the scalar core, both instruction-set simulators and the interface between
+the front end and the vector unit. A multiply-and-shift instruction alone
+(seven instructions) gives up most of the benefit. A narrowing INT32 to INT8
+form would need a 4$\times$ narrowing register-group shape that RVV does
+not have.
+
+\paragraph{Hardware.} Both instructions run in the existing MAC units.
+\texttt{vrequant} reuses the \texttt{vsmul} multiplier. The left shift is
+added in the first execute stage, before the multiplier, and the
+tie-away-from-zero rounding shift in the second, after it. \texttt{vrqclamp}
+adds the offset and clamps in the second stage. The SystemVerilog decoder
+accepts them only at SEW~=~32; the Chisel decoder needed no change. Everything is behind
+\texttt{enableRequant} (\texttt{REQUANT\_ON}); with it off the generated
+RTL is logically identical to upstream.
+
+\paragraph{Rounding.} The instruction must match TFLite bit for bit,
+including the negative ties that upstream's \texttt{vssra} sequence gets
+wrong (Section~\ref{sec:background}). The scalar reference model is written
+from TFLite's definition and checked against it before any instruction
+existed (Section~\ref{sec:verification}).
+
+\paragraph{Effect on inference.} Requantization by itself takes
+the model from 27.68 to 27.38 seconds. Each pointwise output needs
+only one conversion after hundreds of products in the wider layers.
+The dot product therefore saves much more time. With both extensions,
+inference takes 11.67 seconds, $2.37\times$ faster than S. The pair
+adds 1.3\% to the vector core's LUT count in the original
+out-of-context comparison (Section~\ref{sec:results-hw}).

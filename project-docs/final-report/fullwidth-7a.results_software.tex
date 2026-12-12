@@ -1,0 +1,190 @@
+% Proposed revision of 7a.results_software.tex for #66. Original owner file retained.
+\subsection{Where the speedup came from}
+\label{sec:results-sw}
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.46cm,font=\footnotesize]
+\draw[black!16] (0.306,0.6) -- (0.306,6.45) node[above,black] {1 s};
+\draw[black!16] (1.686,0.6) -- (1.686,6.45) node[above,black] {10 s};
+\draw[black!16] (2.760,0.6) -- (2.760,6.45) node[above,black] {1 min};
+\draw[black!16] (4.140,0.6) -- (4.140,6.45) node[above,black] {10 min};
+\node[anchor=east] at (-0.06,6) {Stock};
+\draw[coralslate,line width=1pt] (0,6) -- (4.102,6);
+\fill[coralslate] (4.102,6) circle (2.2pt);
+\node[anchor=west,coralslate] at (4.30,6) {9.38 min};
+\node[anchor=east] at (-0.06,5) {Vectorized};
+\draw[coralslate,line width=1pt] (0,5) -- (2.296,5);
+\fill[coralslate] (2.296,5) circle (2.2pt);
+\node[anchor=west,coralslate] at (4.30,5) {27.68 s};
+\node[anchor=east] at (-0.06,4) {Dot + requant.};
+\draw[coralslate,line width=1pt] (0,4) -- (1.779,4);
+\fill[coralslate] (1.779,4) circle (2.2pt);
+\node[anchor=west,coralslate] at (4.30,4) {11.67 s};
+\node[anchor=east] at (-0.06,3) {Matrix + tiling};
+\draw[coralslate,line width=1pt] (0,3) -- (1.201,3);
+\fill[coralslate] (1.201,3) circle (2.2pt);
+\node[anchor=west,coralslate] at (4.30,3) {4.45 s};
+\node[anchor=east] at (-0.06,2) {Optimized};
+\draw[coralslate,line width=1pt] (0,2) -- (0.270,2);
+\fill[coralslate] (0.270,2) circle (2.2pt);
+\node[anchor=west,coralslate] at (4.30,2) {0.94 s};
+\node[anchor=east] at (-0.06,1) {Final};
+\draw[coralorange,line width=1pt] (0,1) -- (0.218,1);
+\fill[coralorange] (0.218,1) circle (2.2pt);
+\node[anchor=west,coralorange] at (4.30,1) {0.86 s};
+\end{tikzpicture}
+\caption{Runtime per inference on a logarithmic scale. The matrix
+step includes Conv0 row tiling. Optimized adds the four software
+changes in Figure~\ref{fig:tiles}.}
+\label{fig:runtime}
+\Description{Runtime falls from 9.38 minutes to 27.68 seconds after vectorization, then to 11.67, 4.45, 0.94 and 0.86 seconds over the next four stages.}
+\end{figure}
+
+\paragraph{Vector kernels and instructions.}
+Figure~\ref{fig:runtime} follows the six configurations in the
+presentation. Table~\ref{tab:f2} includes the separate tests that
+explain each step. Once we vectorized the regular convolutions,
+the dot product alone saved 792 million cycles relative to S.
+Requantization alone saved 15 million. Each output requires one
+conversion, but a pointwise layer can accumulate up to 1,024 products
+for that output. The dot product shortens this repeated work.
+Combining both changes brought the retired instruction count
+from 161.35 million to 65.26 million.
+
+\paragraph{Matrix execution.} To isolate the effect of moving
+pointwise layers to the matrix unit, we compared the vectorized
+baseline (S) with configuration~5. The pointwise layers ran
+$9.07\times$ faster and the whole model ran $5.01\times$ faster.
+
+How did the matrix unit fare against the vector unit with both
+new instructions enabled (1+2)? Layer~26 mixes 1,024 channels at
+each of 49 pixels. It took 46.16 million cycles with the two vector
+extensions and 8.65 million with the matrix unit
+(Table~\ref{tab:layercycles}). Conv0 still ran on the vector unit
+and took almost 60 million cycles in both configurations.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.024cm,y=0.48cm,font=\footnotesize]
+\foreach \x in {0,50,100,150,200}{
+  \draw[black!15] (\x,0.5) -- (\x,5.48) node[above,black] {\x};
+}
+\node[anchor=east] at (-2,5) {Ideal};
+\fill[coralteal] (0.000,4.71) rectangle (13.128,5.29);
+\fill[coralorange] (13.128,4.71) rectangle (60.633,5.29);
+\fill[coralslate] (60.633,4.71) rectangle (193.740,5.29);
+\fill[coralgrey] (193.740,4.71) rectangle (222.432,5.29);
+\node[anchor=east] at (-2,4) {+ DW tiles};
+\fill[coralteal] (0.000,3.71) rectangle (12.469,4.29);
+\fill[coralorange] (12.469,3.71) rectangle (29.288,4.29);
+\fill[coralslate] (29.288,3.71) rectangle (162.395,4.29);
+\fill[coralgrey] (162.395,3.71) rectangle (191.085,4.29);
+\node[anchor=east] at (-2,3) {+ PW tiles};
+\fill[coralteal] (0.000,2.71) rectangle (12.469,3.29);
+\fill[coralorange] (12.469,2.71) rectangle (29.266,3.29);
+\fill[coralslate] (29.266,2.71) rectangle (51.870,3.29);
+\fill[coralgrey] (51.870,2.71) rectangle (80.376,3.29);
+\node[anchor=east] at (-2,2) {+ Other ops};
+\fill[coralteal] (0.000,1.71) rectangle (12.469,2.29);
+\fill[coralorange] (12.469,1.71) rectangle (29.269,2.29);
+\fill[coralslate] (29.269,1.71) rectangle (51.918,2.29);
+\fill[coralgrey] (51.918,1.71) rectangle (53.837,2.29);
+\node[anchor=east] at (-2,1) {+ Conv0};
+\fill[coralteal] (0.000,0.71) rectangle (5.720,1.29);
+\fill[coralorange] (5.720,0.71) rectangle (22.526,1.29);
+\fill[coralslate] (22.526,0.71) rectangle (45.180,1.29);
+\fill[coralgrey] (45.180,0.71) rectangle (47.099,1.29);
+\fill[coralteal] (0,-.36) rectangle (8,.04) node[right,black,yshift=-2.5pt] {Conv0};
+\fill[coralorange] (51,-.36) rectangle (59,.04) node[right,black,yshift=-2.5pt] {DW};
+\fill[coralslate] (91,-.36) rectangle (99,.04) node[right,black,yshift=-2.5pt] {PW};
+\fill[coralgrey] (130,-.36) rectangle (138,.04) node[right,black,yshift=-2.5pt] {Other};
+\end{tikzpicture}
+\caption{Millions of cycles by operator on the same Ideal FPGA
+image. DW and PW denote depthwise and pointwise convolutions.
+Other includes quantization, pooling and interpreter overhead.}
+\label{fig:tiles}
+\Description{The five software configurations use 222.43, 191.09, 80.38, 53.84 and 47.10 million cycles. The largest decrease comes from tiling pointwise layers.}
+\end{figure}
+
+\paragraph{The first layer.} Moving from 5 to Ideal saved 54.11
+million cycles. Conv0 alone accounted for 46.61 million of those
+savings. Its external wait count fell from 47.39 to 0.46 million
+cycles when we staged rows in DTCM. This comparison includes the
+vector extensions as well as tiling, so the full gain cannot be
+attributed to one change.
+
+\paragraph{Tiling the remaining layers.} In Ideal, pointwise
+convolutions took 133.11 million cycles. Depthwise tiling left
+that figure almost unchanged. Pointwise tiling then cut it to
+22.60 million. The whole model retired slightly \emph{more}
+instructions (36.73 to 37.20 million), yet external wait cycles
+fell from 129.96 to 17.96 million. The extra work of arranging
+tiles paid for itself by avoiding repeated trips to external
+memory (Figure~\ref{fig:tiles}).
+
+\paragraph{The work outside convolution.} After pointwise tiling,
+the other operators and interpreter accounted for 28.51 million
+cycles, more than all 14 pointwise layers combined. Optimizing
+quantization and pooling cut that remainder to 1.92 million.
+Mapping Conv0 to the matrix unit saved a further 6.75 million
+cycles. The four software steps together produced a $4.72\times$
+speedup on the same image.
+
+\begin{table*}[t]
+\centering
+\caption{Full-width layer measurements in millions of F2 cycles.
+The spatial dimensions describe the output. The last column isolates
+the final change by dividing Optimized cycles by Final cycles.
+Layer 27 is the classifier. Totals in Table~\ref{tab:f2} also include
+time outside these layers.}
+\label{tab:layercycles}
+\footnotesize
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}rlcrrrrrrrr@{}}
+\toprule
+Layer & Type & Output & Channels & S & 1+2 & 5 & Ideal & Optimized & Final & Last step ($\times$) \\
+\midrule
+0 & Conv0 & $112\times112$ & $3\rightarrow32$ & 59.705 & 59.324 & 59.738 & 13.128 & 5.720 & 5.720 & 1.00 \\
+\addlinespace[2pt]
+1 & DW & $112\times112$ & $32$ & 7.675 & 7.095 & 7.669 & 7.094 & 2.698 & 1.590 & 1.70 \\
+2 & PW & $112\times112$ & $32\rightarrow64$ & 65.830 & 29.317 & 23.062 & 21.876 & 2.774 & 2.774 & 1.00 \\
+\addlinespace[2pt]
+3 & DW & $56\times56$ & $64$ & 8.087 & 7.547 & 8.073 & 7.531 & 2.189 & 1.821 & 1.20 \\
+4 & PW & $56\times56$ & $64\rightarrow128$ & 59.498 & 23.277 & 12.156 & 11.554 & 1.529 & 1.529 & 1.00 \\
+5 & DW & $56\times56$ & $128$ & 8.159 & 7.541 & 8.152 & 7.541 & 2.737 & 1.711 & 1.60 \\
+6 & PW & $56\times56$ & $128\rightarrow128$ & 111.995 & 40.796 & 18.372 & 17.777 & 2.184 & 2.184 & 1.00 \\
+\addlinespace[2pt]
+7 & DW & $28\times28$ & $128$ & 3.996 & 3.773 & 3.989 & 3.773 & 1.206 & 0.974 & 1.24 \\
+8 & PW & $28\times28$ & $128\rightarrow256$ & 56.499 & 20.643 & 7.256 & 6.954 & 1.026 & 1.026 & 1.00 \\
+9 & DW & $28\times28$ & $256$ & 4.593 & 4.251 & 4.592 & 4.249 & 1.519 & 1.072 & 1.42 \\
+10 & PW & $28\times28$ & $256\rightarrow256$ & 109.411 & 38.283 & 11.717 & 11.412 & 1.620 & 1.620 & 1.00 \\
+\addlinespace[2pt]
+11 & DW & $14\times14$ & $256$ & 2.023 & 1.899 & 2.020 & 1.900 & 0.688 & 0.575 & 1.20 \\
+12 & PW & $14\times14$ & $256\rightarrow512$ & 56.758 & 20.074 & 5.115 & 4.963 & 0.885 & 0.885 & 1.00 \\
+13 & DW & $14\times14$ & $512$ & 2.766 & 2.561 & 2.765 & 2.561 & 0.929 & 0.800 & 1.16 \\
+14 & PW & $14\times14$ & $512\rightarrow512$ & 112.247 & 38.680 & 8.873 & 8.722 & 1.491 & 1.492 & 1.00 \\
+15 & DW & $14\times14$ & $512$ & 2.767 & 2.561 & 2.764 & 2.561 & 0.930 & 0.800 & 1.16 \\
+16 & PW & $14\times14$ & $512\rightarrow512$ & 112.489 & 38.678 & 8.873 & 8.722 & 1.492 & 1.492 & 1.00 \\
+17 & DW & $14\times14$ & $512$ & 2.767 & 2.561 & 2.765 & 2.561 & 0.930 & 0.800 & 1.16 \\
+18 & PW & $14\times14$ & $512\rightarrow512$ & 112.483 & 38.678 & 8.873 & 8.722 & 1.492 & 1.492 & 1.00 \\
+19 & DW & $14\times14$ & $512$ & 2.768 & 2.561 & 2.765 & 2.562 & 0.929 & 0.800 & 1.16 \\
+20 & PW & $14\times14$ & $512\rightarrow512$ & 112.487 & 38.679 & 8.873 & 8.722 & 1.492 & 1.492 & 1.00 \\
+21 & DW & $14\times14$ & $512$ & 2.768 & 2.561 & 2.765 & 2.561 & 0.929 & 0.800 & 1.16 \\
+22 & PW & $14\times14$ & $512\rightarrow512$ & 112.494 & 38.680 & 8.873 & 8.722 & 1.491 & 1.492 & 1.00 \\
+\addlinespace[2pt]
+23 & DW & $7\times7$ & $512$ & 1.046 & 0.981 & 1.045 & 0.981 & 0.480 & 0.455 & 1.06 \\
+24 & PW & $7\times7$ & $512\rightarrow1024$ & 65.283 & 23.503 & 4.668 & 4.589 & 1.158 & 1.158 & 1.00 \\
+25 & DW & $7\times7$ & $1024$ & 1.767 & 1.636 & 1.767 & 1.629 & 0.640 & 0.677 & 0.95 \\
+26 & PW & $7\times7$ & $1024\rightarrow1024$ & 129.358 & 46.155 & 8.654 & 8.575 & 2.170 & 2.170 & 1.00 \\
+\addlinespace[2pt]
+27 & PW & $1\times1$ & $1024\rightarrow1001$ & 27.683 & 12.711 & 1.802 & 1.797 & 1.850 & 1.850 & 1.00 \\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\paragraph{Depthwise MAC.} Across the 13 depthwise layers,
+\texttt{vqmacc.vv} and its kernel saved 3.93 million cycles.
+The gain varied with layer shape. Layer 1 sped up by $1.70\times$,
+while layer 25 slowed from 0.640 to 0.677 million cycles.
+These measurements include border handling and output conversion,
+so the four-to-one reduction in arithmetic instructions applies
+only to the inner loop. The complete model improved by $1.09\times$.

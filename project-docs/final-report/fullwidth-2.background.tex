@@ -1,0 +1,121 @@
+% Proposed revision of 2.background.tex for #66. Original owner file retained.
+\section{Background}
+\label{sec:background}
+% Owner: @AayushMerchant. Only the owner edits this file; send changes to them on #66.
+% Issues: #5 (profile), #7 (opcode space), #23 (rounding), #26 (vector conv kernels).
+
+\subsection{Coral NPU}
+% Sources: doc/overview.md, doc/microarch/, hdl/chisel/src/coralnpu/Parameters.scala.
+Google's Coral NPU~\cite{CoralNPU:2025} combines a RISC-V
+processor with a vector back end. The scalar core issues up to
+four instructions per cycle in program order. For a vector or
+matrix instruction it reads any scalar operands and passes the
+command through an eight-entry queue. The back end can then
+work while the scalar core issues more instructions.
+
+\paragraph{Vector unit.} Each 128-bit RISC-V vector (RVV) register
+holds 16 INT8 values. The back end splits instructions into smaller
+operations and dispatches them in order. Execution units can work in
+parallel, and a 16-entry reorder buffer retires results in order.
+Our kernels use the two multiply-accumulate (MAC) units and share a
+128-bit load/store interface.
+
+\paragraph{Matrix unit.} The optional matrix engine (VME) adds tile
+registers and an array of processing elements. A pointwise convolution
+uses the same weights at many image positions. The matrix unit exploits
+this reuse by updating a $16\times16$ block of outputs at once.
+
+\paragraph{Memory.} On F2 we have 1~MB of instruction memory (ITCM),
+1~MB of data memory (DTCM) and 4~MB of shared SRAM. The model alone
+occupies 4.39~MiB. We keep it and the intermediate activations in
+external memory and use direct memory access (DMA) to copy working
+sets into DTCM (Figure~\ref{fig:block}).
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[font=\scriptsize, >=stealth,
+      blk/.style={draw, rounded corners=1pt, align=center, inner sep=2pt,
+        minimum height=0.8cm},
+      idea/.style={blk, fill=gray!25, thick}]
+    \node[blk, minimum width=2.3cm] (sc) at (0,0) {Scalar core\\RV32IMF, 4-wide};
+    \node[idea, minimum width=1.5cm] (mac) at (3.9,0.45) {MAC units\\INT8 ops};
+    \node[blk, minimum width=1.5cm] (alu) at (5.5,0.45) {ALUs, permute,\\reduction};
+    \node[idea, minimum width=3.1cm] (vme) at (4.7,-0.5)
+      {Matrix engine (Zvt)\\Pointwise and Conv0};
+    \node[draw, dashed, fit=(mac)(alu)(vme), inner sep=3pt,
+      label={[font=\scriptsize]above:Vector back end (RVV, VLEN 128)}] (be) {};
+    \draw[->] (sc.east) -- node[above]{8-entry} node[below]{queue} (sc.east -| be.west);
+    \node[blk, minimum width=7.5cm, minimum height=0.5cm] (lsu) at (2.6,-1.6)
+      {Load/store unit (128-bit)};
+    \node[blk, minimum width=2.3cm] (tcm) at (0,-2.8) {ITCM, DTCM};
+    \node[idea, minimum width=1.9cm] (dma) at (2.6,-2.8) {DMA engine\\Tile copies};
+    \node[blk, minimum width=2.4cm] (ext) at (5.15,-2.8) {External memory\\(DDR4 on F2)};
+    \draw[<->] (sc.south) -- (sc.south |- lsu.north);
+    \draw[<->] (be.south) -- (be.south |- lsu.north);
+    \draw[<->] (lsu.south -| tcm) -- (tcm.north);
+    \draw[<->] (lsu.south -| ext) -- node[right]{AXI} (ext.north);
+    \draw[<->] (tcm) -- (dma);
+    \draw[<->] (dma) -- (ext);
+  \end{tikzpicture}
+  \caption{The shaded blocks show where we made changes. We
+  extended the vector MAC units in hardware. In software we selected
+  the matrix engine by layer and scheduled transfers through the
+  existing DMA engine.}
+
+  \label{fig:block}
+\Description{The scalar core issues commands to vector MAC units and a matrix engine. Both access memory through a shared load/store unit. DMA transfers tiles between DTCM and external memory.}
+\end{figure}
+
+\subsection{Quantized inference on Coral NPU}
+% Sources: sw/opt/litert-micro/, accumulator_util.h, conv.cc, depthwise_conv.cc.
+MobileNet v1~\cite{Howard:MobileNets:2017} is run with INT8 weights and
+activations using integer-only arithmetic~\cite{Jacob:Quantization:2018}, in which each layer accumulates INT8 products into INT32, then requantizes the sum
+back to INT8. We run the full-width ($1.0\times$)
+model in TensorFlow Lite Micro~\cite{David:TFLM:2021}. The first
+convolution (Conv0) turns a $224\times224$ RGB input into
+$112\times112\times32$ activations. Each of the next 13 blocks first
+applies a $3\times3$ depthwise convolution separately to each channel,
+then mixes channels with a $1\times1$ pointwise convolution.
+After global average pooling, a final $1\times1$ convolution produces
+1,001 class scores. We count this classifier among the 14 pointwise
+layers throughout the report.
+
+\paragraph{Requantization.} Our kernels must produce the same INT8
+values as TensorFlow Lite Micro, even when a result falls exactly
+halfway between two integers. To see where rounding matters,
+consider how TFLite converts the INT32 accumulator $a$ to an INT8
+output $y$. Each channel $c$ has a Q31 multiplier $M_c$ and a
+shift $s_c$.
+\begin{equation}
+  \begin{aligned}
+    t &= \mathrm{SRDHM}\bigl(a \cdot 2^{\max(s_c,0)},\, M_c\bigr) \\
+    y &= \mathrm{clamp}\bigl(\mathrm{RDivPOT}(t,\, \max(-s_c,0)) + z_{\mathrm{out}},\; q_{\min},\, q_{\max}\bigr)
+  \end{aligned}
+  \label{eq:requant}
+\end{equation}
+where SRDHM is the saturating rounding doubling high multiply, RDivPOT is a
+rounding right shift that rounds ties away from zero, $z_{\mathrm{out}}$ is
+the output zero point and $[q_{\min},q_{\max}]$ is the activation range.
+RVV has close but not identical instructions. \texttt{vsmul} matches SRDHM
+exactly, but \texttt{vssra} with round-to-nearest-up rounds ties toward
+$+\infty$, so the two differ on negative exact ties ($-1.5$ becomes $-2$ in
+TFLite and $-1$ with \texttt{vssra}). We found that the upstream kernels
+have this mismatch; their tests use an output zero point of $-128$, which
+clamps every negative tie and hides it (Section~\ref{sec:verification}).
+Upstream's \texttt{PostprocessAcc} spends nine vector instructions per
+output vector on Equation~\ref{eq:requant} plus the bias.
+
+\paragraph{Instruction encoding.} The Chisel front end compresses
+vector opcodes before sending them to the SystemVerilog back end.
+Adding a new opcode would widen that interface. We kept the OP-V
+opcode and used the six-bit function field to distinguish operations.
+The dot product follows the draft Zvdot4a8i encoding. We assigned
+\texttt{010011} and \texttt{010001} to requantization and clamping,
+and \texttt{111001} to the depthwise MAC.
+
+\subsection{AWS F2}
+F2 instances carry AMD Virtex UltraScale+ HBM VU47P FPGAs. A design is
+built as a Custom Logic (CL) next to the fixed AWS Shell, which provides
+PCIe and DDR, and is loaded from an Amazon FPGA Image
+(AFI)~\cite{AWS:F2:2025}. The upstream Coral NPU FPGA flow targets a
+different board, so F2 needed a port (Section~\ref{sec:fpga}).

@@ -1,0 +1,54 @@
+% Proposed revision of 7.results.tex for #66. Original owner file retained.
+\section{Results}
+\label{sec:results}
+% #66. Runner fpga/sw/f2_mobilenet_1_0.cc. F2 run folders relative to work/mlxlo-team-5/f2_runs/.
+% S,1+2,5,Ideal: mnet1_0/session.log. B,1: mnet1_0_qmacc_and_ablations/*/run.log.
+% 2: mnet1_0_qmacc_v2/Idea2-vrequant-only/report.txt.
+% Intermediate stages: mnet1_0_opt, mnet1_0_glue, mnet1_0_conv0. Final: mnet1_0_qmacc_v3.
+At 50~MHz on F2, the full-width model took 9.38 minutes with stock
+software, 27.68 seconds with our vector kernels and 0.86 seconds
+with the final design. The same 43,164,435-cycle run gives two
+speedups. The $652\times$ figure includes the move from scalar to
+vector code. The $32.07\times$ figure measures everything we added
+after vectorization, including the later software changes.
+
+\begin{table*}[t]
+\centering
+\caption{One full-width inference on F2. The first two rows establish
+the baselines. Configurations 1, 2, 1+2 and 5 each start from S.
+From Ideal onward, each row builds on the previous one. Speedups use
+unrounded cycles. Stall columns show percentages of total cycles and
+can overlap. Dashes mark missing counters. For B and 1 we verified only the output checksum (Section~\ref{sec:results-f2}).}
+\label{tab:f2}
+\small
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
+\toprule
+Configuration & Cycles (M) & Instr. (M) & Time (s) & vs.\ B ($\times$) & vs.\ S ($\times$) & Memory stalls (\%) & External wait (\%) \\
+\midrule
+B & 28,143.37 & 4,997.01 & 562.87 & 1.00 & 0.049 & --- & --- \\
+S & 1,384.09 & 161.35 & 27.68 & 20.33 & 1.00 & 91.7 & 79.8 \\
+\midrule
+1 & 591.81 & 67.55 & 11.84 & 47.55 & 2.34 & --- & --- \\
+2 & 1,369.11 & 158.99 & 27.38 & 20.56 & 1.01 & 91.8 & 80.2 \\
+1+2 & 583.65 & 65.26 & 11.67 & 48.22 & 2.37 & 92.9 & 82.8 \\
+5 & 276.54 & 37.79 & 5.53 & 101.77 & 5.01 & 87.5 & 77.2 \\
+\midrule
+Ideal & 222.43 & 36.09 & 4.45 & 126.53 & 6.22 & 85.5 & 74.8 \\
++ Depthwise tiling & 191.09 & 36.73 & 3.82 & 147.28 & 7.24 & 82.0 & 68.0 \\
++ Pointwise tiling & 80.38 & 37.20 & 1.61 & 350.15 & 17.22 & 58.6 & 22.3 \\
++ Quantization and pooling & 53.84 & 30.10 & 1.08 & 522.75 & 25.71 & 54.5 & 8.2 \\
+Optimized (+ Conv0) & 47.10 & 26.36 & 0.94 & 597.54 & 29.39 & 53.1 & 9.4 \\
+\midrule
+\textbf{Final (+ depthwise MAC)} & \textbf{43.16} & \textbf{22.88} & \textbf{0.86} & \textbf{652.00} & \textbf{32.07} & \textbf{57.2} & \textbf{11.6} \\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\definecolor{coralorange}{HTML}{BF5700}
+\definecolor{coralslate}{HTML}{333F48}
+\definecolor{coralteal}{HTML}{007C83}
+\definecolor{coralgrey}{HTML}{C5CDD2}
+\input{fullwidth-7a.results_software}
+\input{fullwidth-7b.results_hardware}
+\input{fullwidth-7c.results_deployment}
+\input{7d.results_comparison}

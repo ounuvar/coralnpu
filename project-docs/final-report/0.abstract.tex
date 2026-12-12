@@ -1,24 +1,25 @@
 % Owner: @ounuvar. Only the owner edits this file; send changes to them on #66.
 \begin{abstract}
-% One paragraph: the problem, what we changed, how we measured it, and the headline numbers.
-% Sources: final F2 table #17 issuecomment-7534081458; area #17 issuecomment-7494318092 and
-% issuecomment-7507130032.
-Google's Coral NPU is an open-source RISC-V machine-learning accelerator built from a scalar RV32 core with a 128-bit vector unit and an optional matrix engine.
-We speed up quantized (INT8) MobileNet v1 inference on it. Because the
-upstream convolutions fall back to scalar code, we first give them vector
-kernels, and then evaluate five further changes, namely an INT8 dot-product
-instruction, a fused requantization instruction, DMA tiling into the
-32~KB data memory, a per-layer choice between the vector unit and the
-matrix engine, and a depthwise-convolution unit, which the measurements
-showed was not worth building. Each change sits behind a switch, so every
-configuration can be compared with the unmodified design. We report each configuration's cycles, instructions and stalls from RTL
-simulation and from the FPGA, its area, timing and power on the VU47P at
-50~MHz, and a correct MobileNet run on an AWS F2 FPGA. The best
-configuration combines the other four changes and runs MobileNet in
-38.34\,M cycles on F2, 22.7$\times$ faster than the unmodified design and
-35.8\% faster than our vector kernels alone, at 3.30~J per inference.
-The two new instructions alone give 33.2\% over the vector kernels for
-1.3\% more LUTs; the matrix engine and tiling add the last 4\%, and the
-matrix engine costs 45\% more LUTs. Every configuration
-meets timing in the F2 Shell and matches TFLite on every layer.
+Our goal was to speed up MobileNet v1 inference on Google's Coral NPU
+by improving both the software and the processor. We ran the full-width
+INT8 model on an AWS F2 FPGA prototype clocked at 50~MHz.
+
+With the stock software, one inference took 9.38 minutes. All 15
+regular convolutions ran scalar code even though the processor had
+a vector unit. We wrote vector kernels for these layers, cutting
+inference time to 27.68 seconds on the same hardware. We used this
+faster software as the baseline for evaluating hardware changes.
+
+We added a vector dot product and fused requantization, mapped
+pointwise convolutions to the matrix unit and tiled the first layer.
+The processor now spent three quarters of its cycles waiting for
+external memory. We reduced these waits by reusing data on chip
+and overlapping transfers with computation. Depthwise layers then
+accounted for over a third of inference time, so we added a vector
+multiply-accumulate instruction for them.
+
+The final design ran one inference in 0.86 seconds, $652\times$
+faster than the stock software and $32\times$ faster than our
+vectorized baseline. On the test input, all 28 convolution layers
+matched the TensorFlow Lite Micro reference byte for byte.
 \end{abstract}

@@ -1,42 +1,43 @@
-\subsection{Depthwise convolution}
+\subsection{A vector MAC for depthwise convolution}
 \label{sec:depthwise}
 % Owner: @ounuvar. Only the owner edits this file; send changes to them on #66.
-% Issue #10: a software pass first, then the decision whether to build a unit.
-% Baseline kernel: sw/opt/litert-micro/depthwise_conv.cc.
-% Decision: #10 issuecomment-7533789738. Depthwise numbers on F2: #10 issuecomment-7534081840.
-% Kernel observations: #10 issuecomment-6669754851.
+% Idea 3 (#10). RTL 5d326f43, depthwise_conv.cc at 8a5e97cf.
+Each depthwise output combines nine products from one channel.
+A dot product across adjacent channels would mix independent outputs.
+Instead, we assign one channel to each vector lane and accumulate
+the nine products separately in every lane.
 
-\paragraph{The plan.} A depthwise layer filters each channel on its own,
-so its reduction has only nine taps per output instead of hundreds of
-input channels. That gives little work to amortize each load and each
-requantization over, and the taps are not contiguous within a vector
-element, so the dot-product instruction does not apply without
-repacking the input. The plan was a software pass over the upstream
-depthwise kernel first, and then a dedicated unit if depthwise still
-dominated.
+\paragraph{Moving the zero-point correction out of the loop.}
+For one channel, let $x_i$ and $w_i$ be the signed input and weight
+at position $i$, $z$ the input zero point and $b$ the bias. The
+weights have zero point zero. Before requantization, the output is
+\[
+ b+\sum_{i=1}^{9}(x_i-z)w_i
+ =\underbrace{b-z\sum_{i=1}^{9}w_i}_{b'}+\sum_{i=1}^{9}x_iw_i .
+\]
+Every interior pixel in this channel shares $b'$. We initialize
+each accumulator with that value and multiply the stored bytes
+directly. At the image boundary the set of valid inputs changes,
+so the existing vector kernel handles the border separately.
 
-\paragraph{The numbers decided against a unit.} At \texttt{baseline-v0}
-the depthwise layers are only 0.7\% of the cycles, because they are the
-only layers upstream already vectorized (Table~\ref{tab:profile}). Once
-the convolutions were fast they became more important, and in the Ideal
-configuration on F2 the 13 depthwise layers take 6.90\,M of the
-38.34\,M cycles (18.0\%), at about a sixth of the convolutions' MAC
-rate. Even a depthwise unit that made them free would speed
-Ideal up by at most 38.34\,/\,(38.34 $-$ 6.90) = 1.22$\times$. That does
-not justify a new instruction or bus block, patches to both simulators,
-co-simulation and new FPGA images, so we built no unit and dropped
-configuration~3.
+\paragraph{Hardware.} Standard RVV widens each operand to 16 bits,
+subtracts the zero point and performs a widening MAC into INT32.
+After the bias correction, one \texttt{vqmacc.vv} replaces those
+four arithmetic instructions per input and weight pair.
+For each micro-operation, the first execute stage selects four
+pairs of signed bytes and sends them to four existing multipliers.
+The second stage sign-extends each 16-bit product to 32 bits and
+adds it to the corresponding accumulator. Keeping the four sums
+separate preserves channel independence.
 
-\paragraph{What depthwise gets anyway.} The depthwise kernel ends in the
-same requantization code as the convolutions, so idea~2 applies to it and
-cuts its cycles by 21\% on RTL and by 17\% on F2. It is also tiled by
-idea~4, which on F2 makes it about 10\% slower
-(Section~\ref{sec:results-sw}).
+\paragraph{Kernel.} With 128-bit registers, we load 16 channels at
+a time and use four registers for each vector of 32-bit sums.
+We keep the nine weight vectors live and alternate between two
+neighboring pixels so one accumulator can advance while the other
+waits for its previous result. The vector unit requantizes the sums
+before storing the output.
 
-\paragraph{Software changes not made.} Reading the kernel showed two
-cheaper changes, each worth a few percent of the whole model at most. First, the fast interior kernel is used only for stride-1 layers, so every stride-2
-layer runs its interior on the generic path. Second, the interior kernel keeps
-the INT32 accumulators of the whole output patch, which limits how large
-a DMA tile can be. Strip-mining the accumulators by a few output rows
-would fix the second. Both would have needed a new flag, verification
-and another F2 session before the deadline, so we did not make them.
+Across the 13 depthwise layers, the new kernel reduced the cost
+from 16.81 to 12.87 million cycles ($1.31\times$). The remaining
+operators saw little change. Full inference fell from 0.94 to
+0.86 seconds ($1.09\times$).

@@ -1,0 +1,84 @@
+% Proposed revision of 3.methodology.tex for #66. Original owner file retained.
+\section{Evaluation Method}
+\label{sec:method}
+% fpga/sw/f2_mobilenet_1_0.cc, MOBILENET_1_0_RESULTS.md, MOBILENET_1_0_OPT_RESULTS.md
+We wanted to isolate the effect of each change on inference time
+and check that the optimized kernels preserved the model's outputs.
+We timed one inference per configuration on the same input.
+A separate pass compares each layer's output with the reference
+(Section~\ref{sec:verification}).
+
+\paragraph{Workload and input.} We use Google's ImageNet-trained
+\texttt{tf2\_mobilenet\_v1\_1.0\_224\_ptq.tflite} from the Coral
+test data. The convolutions use per-channel INT8 weights. Quantization
+operators convert between the unsigned byte interface and the signed
+internal representation.
+
+We use a fixed synthetic input so we can reproduce every byte
+during verification. Start with
+$s=12345$. For each byte, update $s=(1664525s+1013904223)\bmod 2^{32}$
+and take the high byte. We do not measure ImageNet
+classification accuracy.
+
+\paragraph{Two baselines.} B runs the stock kernels from
+\texttt{baseline-v0} in our F2 harness. S uses our vector convolution
+kernels on the same FPGA image. Dividing B's cycles by S's isolates
+the first software improvement. We use S as the reference for hardware
+comparisons and report the gain over the previous step when evaluating
+a new kernel.
+
+\begin{table}[t]
+\centering
+\caption{Full-width F2 configurations. Numbers identify the original
+project ideas.}
+\label{tab:configs}
+\small
+\begin{tabular}{@{}l p{0.69\linewidth}@{}}
+\toprule
+Name & Enabled features \\
+\midrule
+B & Stock software on the vector core \\
+S & B with vectorized regular convolutions \\
+1, 2 & S with dot product or fused requantization, tested separately \\
+1+2 & S with both vector extensions \\
+5 & S with matrix execution for pointwise layers \\
+Ideal & 1+2 with matrix selection and DMA row tiling for Conv0 (ideas 5 and 4) \\
+Optimized & Ideal with depthwise and pointwise tiling, faster quantization and pooling, and matrix execution for Conv0 \\
+Final & Optimized with the depthwise MAC and its kernel (idea 3) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Separating hardware and software.} Table~\ref{tab:configs}
+lists the paths enabled in software. The individual tests of ideas 1
+and 2 use the same image as 1+2 and enable one instruction family at a
+time. The steps from Ideal through Optimized use a single FPGA image.
+Only the final step in that sequence requires new RTL. We use Bazel
+flags to choose kernels and Chisel parameters and SystemVerilog defines
+to select hardware at build time.
+
+\paragraph{What the timer covers.} On an AWS F2 \texttt{f2.6xlarge},
+the runner allocates tensors and fills the input before reading
+\texttt{mcycle} and \texttt{minstret} around one interpreter
+\texttt{Invoke}. The interval includes the operators, DMA transfers
+and per-layer instrumentation. It excludes host upload, interpreter
+setup and the verification pass. This distinction matters for weight
+packing. The vector pointwise kernel packs weights during inference,
+whereas the matrix kernel packs them during interpreter setup.
+The timings therefore describe an inference with a prepared model. We divide cycles by
+$50\times10^6$ to obtain seconds. Per-layer counters cover the 28
+convolutions. The difference from the total includes the other operators
+and interpreter overhead.
+
+\paragraph{Interpreting stalls.} We added counters to the processor
+to distinguish two events. The external wait counter
+(\texttt{extWait}) counts cycles in which the external bus has yet
+to accept a request from the load/store unit. The memory stall
+counter (\texttt{memStall}) counts cycles in which the first
+dispatch lane issues nothing while that unit has work in flight.
+These events can overlap. We report each as a fraction of total
+cycles. Other work can proceed during an external wait, so its
+fraction alone cannot predict the speedup from faster memory.
+
+We use \texttt{npusim} for functional checks, Verilator for RTL
+tests and the F2 counters for all full-width performance comparisons.
