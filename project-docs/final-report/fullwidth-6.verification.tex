@@ -1,0 +1,73 @@
+% Proposed revision of 6.verification.tex for #66. Original owner file retained.
+\section{Verification}
+\label{sec:verification}
+% Owner: @AayushMerchant. Only the owner edits this file; send changes to them on #66.
+% Issues: #23 (rounding), #8 and #9 (steps 2-6), #11 (tiled and full-model checks), #12, #59.
+% Correctness before speed: every kernel is checked against the TFLite Micro reference kernels
+% before it is timed (CLAUDE.md).
+
+\subsection{Checking the vector extensions}
+We tested the dot product and requantization instructions at several
+levels. The full-model check below also exercises the depthwise MAC
+and the DMA schedules on the FPGA.
+
+\paragraph{Reference arithmetic.} We first tested scalar C models
+of the dot product and requantization against TFLite Micro.
+The dot-product test compares the output of a host pointwise kernel
+with \texttt{ConvPerChannel} over the original test model's shapes,
+input offsets and extreme values. For requantization we ran about
+three million comparisons with TFLite's fixed-point routines.
+Cases included positive and negative ties, saturation, zero
+multipliers and shifts from $-31$ to $+10$. All matched.
+
+\paragraph{A rounding error hidden by clamping.} A negative tie
+such as $-1.5$ rounds to $-1$ with the original vector sequence
+and $-2$ with TFLite. With an output zero point of $-128$, both
+values fall below the INT8 minimum after adding the offset.
+Both then clamp to $-128$. We tested other offsets to make the
+difference visible. Substituting the original rounding rule in
+the requantization model caused six of nine tests to fail.
+We kept the baseline intact and made the software correction
+optional with \texttt{tflite\_ties}. The new instruction implements
+TFLite's rounding directly.
+
+\paragraph{Instructions and RTL.} We ran the dot-product and
+requantization tests on Spike, MPACT (\texttt{npusim}) and the
+Verilator model of the core. The tests compare the instructions
+against scalar references and exercise masks and vector register
+groups. For requantization, the UVM co-simulation compared
+164,641 retired instructions, including 1,152 new instructions,
+with no mismatches. For \texttt{vqmacc.vv}, the separate
+\texttt{qmacc\_iss\_test} checks signed byte products, masking
+and register groups of one, two, four and eight registers against
+\texttt{VqmaccRef}.
+
+\paragraph{Kernels.} We used \texttt{npusim} to compare the
+convolution kernels with TFLite's reference implementations.
+The original DMA tests restricted the tile budget to 2--24~KiB
+to exercise tile boundaries. We used 512~KiB for the optimized
+full-width kernels on F2.
+
+\subsection{Checking every layer on F2}
+% fpga/sw/f2_mobilenet_1_0.cc and f2_runs/mnet1_0_qmacc_v3/Ideal-opt-conv0-qmacc-v3/report.txt
+We separate timing from verification so that the cost of running
+the reference kernels never enters the reported inference time.
+
+\paragraph{First pass.} We time the optimized interpreter call and
+compute a checksum over its output. The per-layer wrappers record
+cycles for each regular and depthwise convolution.
+
+\paragraph{Second pass.} The interpreter reuses its tensor arena, so
+we regenerate the same input before the next call. At each convolution
+we save the optimized output, run the TFLite Micro reference kernel
+on the same input and compare every byte. We restore the optimized
+output before continuing. This tests the values that actually flow
+between layers and locates a discrepancy even if a later activation
+would hide it.
+
+\paragraph{Final result.} The two passes produced the same checksum,
+\texttt{0x24b584fd}. All 5,043,689 output bytes across the 28
+convolutions matched the reference. The checker counted zero
+one-unit rounding differences and zero other mismatches. The
+checksum checks repeatability of the final output. The byte comparisons
+establish agreement at the intermediate layers for this input.

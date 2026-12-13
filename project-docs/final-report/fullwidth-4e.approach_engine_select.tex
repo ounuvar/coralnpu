@@ -1,0 +1,37 @@
+% Proposed revision of 4e.approach_engine_select.tex for #66. Original owner file retained.
+\subsection{Mapping pointwise layers to the matrix unit}
+\label{sec:engine}
+% Idea 5. MOBILENET_1_0_RESULTS.md, sw/opt/litert-micro/conv_vme.cc.
+Consider a layer with 512 input and 512 output channels. The same
+512 weights for one output channel apply to every pixel. A kernel
+that reloads them for each pixel spends much of its time moving
+weights. The matrix unit lets us share each load across 16 pixels.
+
+\paragraph{Mapping.} Let $X$ contain one pixel per row and $W$ one
+output channel per column. The pointwise layer computes $XW$.
+For a block of 16 pixels and 16 output channels, each input channel
+contributes an outer product to the $16\times16$ INT32 accumulator.
+Each input value contributes to 16 output channels, and each weight
+contributes to 16 pixels. We pack the weights at preparation time
+and update up to four accumulator tiles together, covering 64 output
+channels. The vector unit converts the completed sums back to INT8.
+
+\paragraph{Layer selection.} During model preparation the dispatcher
+selects the matrix unit for convolutions with at least 16 input
+channels. With the dot product enabled, eligible pointwise layers
+stay on the vector unit if both channel counts are below 64.
+The first full-width pointwise layer already maps 32 inputs to
+64 outputs. All 14 therefore use the matrix path, including the
+classifier. The classifier fills only one pixel row but reuses its
+1,024 inputs across 1,001 outputs.
+
+Depthwise layers have a separate vector kernel. Conv0 starts on
+the vector unit because it has only three input channels. The later
+Conv0 kernel makes an exception by combining nine RGB pixels into
+27 inputs (Section~\ref{sec:dma}).
+
+\paragraph{Where the time went.} The matrix unit alone (5) made
+pointwise layers $9.07\times$ faster than S. Full inference improved
+by $5.01\times$ because the other operators remained. Adding the
+vector extensions and DMA row tiling for Conv0 brought inference
+to 4.45 seconds (Ideal).

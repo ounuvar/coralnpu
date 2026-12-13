@@ -1,0 +1,84 @@
+% Proposed revision of 5.fpga.tex for #66. Original owner file retained.
+\section{FPGA Prototype on AWS F2}
+\label{sec:fpga}
+% Owner: @Capheuss. Only the owner edits this file; send changes to them on #66.
+% Issues #13 (VU47P port), #14 (custom logic), #15 (host loader), #16 (baseline on F2), #17 (every
+% configuration). Details: fpga/f2/README.md and fpga/f2/F2_DEPLOYMENT.md.
+
+The upstream design targets Google's own FPGA board. On AWS F2,
+the fixed AWS Shell owns the pins and provides access to PCIe and
+DDR4. We wrapped the Coral system on chip (SoC) in a custom logic
+block and added a host program to load and control it.
+
+\paragraph{Clocking the SoC.} Our \texttt{chip\_f2} wrapper takes
+the Shell's 250~MHz clock as its input. A single clock manager
+generates 50~MHz for the NPU, 100~MHz for the SPI controller and
+10~MHz for the image signal processor. We tied off unused interfaces
+for flash, the camera, GPIO and I2C.
+
+\paragraph{Custom logic.} \texttt{cl\_coralnpu} adds what the Shell
+needs around \texttt{chip\_f2}:
+\begin{itemize}
+  \item \textbf{Host access.} Control registers on the Shell's
+    OCL interface drive the SoC's SPI loader. The host can read and
+    write on-chip memory, control registers and DDR4. A FIFO captures
+    the UART console output.
+  \item \textbf{External memory.} A bridge maps the SoC's AXI requests
+    to DDR4. It places each transfer of up to 32 bytes in the correct
+    half of the Shell's 512-bit bus and routes responses by AXI ID.
+  \item \textbf{Clocks.} The Shell supplies the clock from which we
+    derive the SoC clocks. The SPI controller changes its outputs
+    on falling edges, so we constrain these as multicycle paths.
+\end{itemize}
+The wrapper costs 664 LUTs and 674 flip-flops. Its FIFOs use LUTRAM, and with
+the upstream flip-flop FIFO the 1~KB console buffer alone took 3,439 LUTs
+and 8,295 flip-flops.
+
+\paragraph{Host program.} \texttt{f2\_loader} maps the FPGA's OCL
+window through \texttt{sysfs}, loads a program over SPI, starts it and
+reads results and the console. The same binary talks to a Verilator
+testbench through a socket, so the host path could be tested before any FPGA
+was available.
+
+\paragraph{Build and run flow.} Bazel packages the RTL, constraints
+and build scripts for each hardware configuration. We used Vivado
+2025.2 on an \texttt{m7a.2xlarge} to produce a design checkpoint.
+AWS combined the checkpoint with the Shell to create a loadable FPGA
+image. We loaded the image on an \texttt{f2.6xlarge} and used the
+host program to upload the executable and retrieve the counters.
+A single hardware image can run several software variants, which
+lets us isolate software changes without repeating implementation.
+
+\paragraph{Memory placement.} The full-width runner places code and
+read-only constants in ITCM. DTCM holds the stack, writable program
+state and DMA buffers. The model, a 16~MiB tensor arena and a separate
+16~MiB heap for allocations such as packed weights reside in external
+DDR4. These are reserved capacities. During verification we use
+1~MiB of shared SRAM to save one layer's output at a time.
+
+\paragraph{Reproducing the final kernel configuration.}
+We built the F2 software with the project's pinned Linux
+RISC-V toolchain (GCC 16.1.0). To reproduce the final configuration,
+use commit \texttt{8a5e97cf} from \texttt{exp-mobilenet-1.0-qmacc}.
+Build the Bazel target
+\texttt{//fpga:f2\_mobilenet\_1\_0.elf} with
+\texttt{--//sw/utils:read\_perf\_counters}. Prefix each setting
+below with \texttt{--//sw/opt/litert-micro:}.
+\begin{itemize}
+  \item Vector kernels and instructions:
+  \texttt{rvv\_conv}, \texttt{dot4}, \texttt{fused\_requant},
+  \texttt{qmacc\_depthwise}.
+  \item Matrix selection and Conv0:
+  \texttt{conv\_engine\_select}, \texttt{vme\_conv3x3}.
+  \item Data movement and other operators:
+  \texttt{tiling\_dma}, \texttt{tile\_budget\_kb=512},
+  \texttt{vme\_tiling}, \texttt{opt\_glue\_ops}.
+\end{itemize}
+
+\paragraph{Final image.} The build at \texttt{5d326f43} adds the
+depthwise MAC to the matrix, dot product and requantization design.
+The routed Shell timing report for this image shows worst setup
+slack of $+0.006$~ns and worst hold slack of $+0.010$~ns, with
+zero failing endpoints in either check. These values cover the
+assembled design, including the Shell. The NPU runs at 50~MHz.
+% afi-007b7ab49db55b673, agfi-0613694950e5a519c, 2026-12-11T09:31:51.875Z_timing_summary.rpt

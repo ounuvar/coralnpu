@@ -13,7 +13,7 @@
 # limitations under the License.
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
-load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "int_flag")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -84,6 +84,20 @@ config_setting(
     flag_values = {":dot4": "True"},
 )
 
+# Idea 3 (#10): Depthwise 3x3 conv uses vqmacc.vv (quad-widening signed
+# int8 x int8 -> int32 MAC) + in-register vrequant/vrqclamp, eliminating
+# vsext.vf2 widening, input_offset vadd, and int32 accumulator DTCM spills.
+# Needs --//sw/opt/litert-micro:fused_requant. Off by default.
+bool_flag(
+    name = "qmacc_depthwise",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "qmacc_depthwise_enabled",
+    flag_values = {":qmacc_depthwise": "True"},
+)
+
 # #23: requantization rounds negative ties away from zero, like TFLite. Off by
 # default, so the default build keeps baseline-v0's rounding (the team's decision
 # on #23); new kernels must be checked and measured with it on. Costs about 2
@@ -129,6 +143,35 @@ cc_library(
     hdrs = ["dot4_ref.h"],
 )
 
+# Scalar reference model for the quad-widening INT8 MAC instruction (#10, vqmacc.vv).
+# Portable: builds for the host (golden tests) and for CoralNPU (kernel tests).
+cc_library(
+    name = "qmacc_ref",
+    hdrs = ["qmacc_ref.h"],
+)
+
+# DTCM tile arena budget in KiB for DMA tiling (default 24 KiB, for 32 KiB DTCM).
+# Highmem (1 MiB DTCM) builds can override this (e.g., --//sw/opt/litert-micro:tile_budget_kb=512)
+# so wider models such as MobileNet v1 1.0 fit double-buffered in DTCM.
+int_flag(
+    name = "tile_budget_kb",
+    build_setting_default = 24,
+)
+
+[
+    config_setting(
+        name = "tile_budget_kb_%d" % kb,
+        flag_values = {":tile_budget_kb": str(kb)},
+    )
+    for kb in [
+        256,
+        384,
+        512,
+        640,
+        768,
+    ]
+]
+
 # Tile planner for DMA-tiled pointwise conv (#11). Portable: builds for the host (unit tests) and
 # for CoralNPU.
 cc_library(
@@ -137,6 +180,14 @@ cc_library(
         "conv_row_plan.h",
         "conv_tile_plan.h",
     ],
+    defines = select({
+        ":tile_budget_kb_256": ["CORALNPU_TILE_BUDGET_BYTES=262144"],
+        ":tile_budget_kb_384": ["CORALNPU_TILE_BUDGET_BYTES=393216"],
+        ":tile_budget_kb_512": ["CORALNPU_TILE_BUDGET_BYTES=524288"],
+        ":tile_budget_kb_640": ["CORALNPU_TILE_BUDGET_BYTES=655360"],
+        ":tile_budget_kb_768": ["CORALNPU_TILE_BUDGET_BYTES=786432"],
+        "//conditions:default": [],
+    }),
 )
 
 # Depthwise conv. With --//sw/opt/litert-micro:conv_tiling the dispatcher runs it in DMA-planned row
@@ -169,6 +220,9 @@ cc_library(
                 "//conditions:default": [],
             }) + select({
                 ":tiling_dma_enabled": ["CORALNPU_DMA_TILING=1"],
+                "//conditions:default": [],
+            }) + select({
+                ":qmacc_depthwise_enabled": ["CORALNPU_QMACC_DEPTHWISE=1"],
                 "//conditions:default": [],
             }),
         ),
@@ -292,6 +346,9 @@ cc_library(
         "//conditions:default": [],
     }) + select({
         ":dot4_enabled": ["CORALNPU_DOT4=1"],
+        "//conditions:default": [],
+    }) + select({
+        ":vme_conv3x3_enabled": ["CORALNPU_VME_CONV3X3=1"],
         "//conditions:default": [],
     }),
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
@@ -521,6 +578,40 @@ cc_library(
     ]
 ]
 
+# Tile planner for DMA-staged VME pointwise conv. Portable: builds for host
+# unit tests and CoralNPU.
+cc_library(
+    name = "vme_tile_plan",
+    hdrs = ["vme_tile_plan.h"],
+    deps = [":conv_tile_plan"],
+)
+
+# DMA-staged DTCM tiling for the matrix-engine (VME/Zvt) pointwise conv kernel.
+# Off by default so baseline, 0.25, and untiled VME builds are unchanged.
+# Combine with --//sw/opt/litert-micro:tiling_dma for hardware DMA on SoC/F2,
+# or without tiling_dma for memcpy copies on npusim.
+bool_flag(
+    name = "vme_tiling",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "vme_tiling_enabled",
+    flag_values = {":vme_tiling": "True"},
+)
+
+# Dispatch 3x3 conv layers (e.g. MobileNet Conv0, in_d=3, k=27) to the DMA-staged
+# DTCM VME matrix-engine path. Off by default.
+bool_flag(
+    name = "vme_conv3x3",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "vme_conv3x3_enabled",
+    flag_values = {":vme_conv3x3": "True"},
+)
+
 # Matrix-engine (VME/Zvt) kernels for idea 5 (#12).
 cc_library(
     name = "vme_util",
@@ -532,14 +623,60 @@ cc_library(
     name = "conv_vme",
     srcs = ["conv_vme.cc"],
     hdrs = ["conv_vme.h"],
+    defines = select({
+        ":vme_tiling_enabled": ["CORALNPU_VME_TILING=1"],
+        "//conditions:default": [],
+    }),
+    local_defines = select({
+        ":tiling_dma_enabled": ["CORALNPU_DMA_TILING=1"],
+        "//conditions:default": [],
+    }),
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
     deps = [
         ":accumulator_util",
         ":vme_util",
         "@tflite_micro//tensorflow/lite/kernels/internal:common",
         "@tflite_micro//tensorflow/lite/kernels/internal:types",
-    ],
+    ] + select({
+        ":vme_tiling_enabled": [
+            ":conv_tile_plan",
+            ":dma_tile",
+            ":row_tiled_core",
+            ":vme_tile_plan",
+        ],
+        "//conditions:default": [],
+    }),
 )
+
+# Fixed-define variants of conv_vme for tiled-vs-untiled tests on npusim
+# (copies at Start vs. copies at Wait).
+[
+    cc_library(
+        name = "conv_vme_tiled_" + variant,
+        srcs = ["conv_vme.cc"],
+        hdrs = ["conv_vme.h"],
+        defines = ["CORALNPU_VME_TILING=1"],
+        local_defines = defines,
+        target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+        deps = [
+            ":accumulator_util",
+            ":conv_tile_plan",
+            ":dma_tile",
+            ":row_tiled_core",
+            ":vme_tile_plan",
+            ":vme_util",
+            "@tflite_micro//tensorflow/lite/kernels/internal:common",
+            "@tflite_micro//tensorflow/lite/kernels/internal:types",
+        ],
+    )
+    for variant, defines in [
+        ("start", []),
+        (
+            "wait",
+            ["CORALNPU_COPY_AT_WAIT=1"],
+        ),
+    ]
+]
 
 cc_library(
     name = "fully_connected_vme",
@@ -584,6 +721,41 @@ cc_library(
     hdrs = ["logistic.h"],
     target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
     deps = [
+        "@tflite_micro//tensorflow/lite/kernels/internal:reference_base",
+        "@tflite_micro//tensorflow/lite/micro:op_resolvers",
+        "@tflite_micro//tensorflow/lite/micro/kernels:micro_ops",
+    ],
+)
+
+# RVV + DMA-staged glue operators (QUANTIZE, MEAN) sharing TileArena.
+# Off by default so baseline/0.25 builds are unchanged.
+bool_flag(
+    name = "opt_glue_ops",
+    build_setting_default = False,
+)
+
+config_setting(
+    name = "opt_glue_ops_enabled",
+    flag_values = {":opt_glue_ops": "True"},
+)
+
+cc_library(
+    name = "glue_ops",
+    srcs = ["glue_ops.cc"],
+    hdrs = ["glue_ops.h"],
+    defines = select({
+        ":opt_glue_ops_enabled": ["CORALNPU_OPT_GLUE_OPS=1"],
+        "//conditions:default": [],
+    }),
+    local_defines = select({
+        ":tiling_dma_enabled": ["CORALNPU_DMA_TILING=1"],
+        "//conditions:default": [],
+    }),
+    target_compatible_with = ["//platforms/cpu:coralnpu_v2"],
+    deps = [
+        ":dma_tile",
+        ":row_tiled_core",
+        "@tflite_micro//tensorflow/lite/kernels/internal:common",
         "@tflite_micro//tensorflow/lite/kernels/internal:reference_base",
         "@tflite_micro//tensorflow/lite/micro:op_resolvers",
         "@tflite_micro//tensorflow/lite/micro/kernels:micro_ops",

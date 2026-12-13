@@ -1,0 +1,50 @@
+% Proposed revision of 4d.approach_dma_tiling.tex for #66. Original owner file retained.
+\subsection{DMA tiling and kernel optimizations}
+\label{sec:dma}
+% Idea 4 and follow-on experiments. See vme_tile_plan.h and MOBILENET_1_0_OPT_RESULTS.md.
+In the Ideal configuration, the processor spent 166.27 million
+of its 222.43 million cycles waiting for external memory.
+To avoid fetching the same data repeatedly, we kept frequently
+used inputs or weights on chip. We reserved 512~KiB of DTCM for
+these tiles and used DMA to move them. We changed one group of
+kernels at a time on the same FPGA image.
+
+\paragraph{Depthwise convolution.} Neighboring output pixels read
+overlapping $3\times3$ windows. We copy a strip of the input feature
+map into DTCM, including the extra rows needed at the edges of the
+strip. The kernel can then read the same input values repeatedly
+without going back to external memory for each window. Across the
+13 layers, the cost fell from 47.50 to 16.82 million cycles.
+
+\paragraph{Pointwise convolution.} Early layers have many pixels
+and relatively few weights. We keep as many output channels' weights
+as will fit and stream tiles of pixels through two buffers. While
+the matrix unit consumes one buffer, DMA fills the other. When the
+weights do not all fit, the kernel repeats the sweep for the next
+group of output channels.
+
+Later layers have fewer pixels and many more weights. When the packed
+weights exceed the input size and both the input and its transposed
+blocks fit, we load and rearrange the input once. We then double
+buffer the weights and per-channel parameters in groups of up to 64
+outputs. The planner chooses between these schedules for each layer.
+Pointwise time fell from 133.11 to 22.60 million cycles.
+
+\paragraph{Quantization and pooling.} At this point, 28.51 million
+of the remaining 80.38 million cycles lay outside the convolutions.
+We staged data with DMA and used RVV for the quantization operators
+and the spatial mean that implements global average pooling.
+Time outside the convolutions fell to 1.92 million cycles.
+
+\paragraph{Conv0.} The first layer needs nine RGB pixels for each
+output position. The entire $224\times224\times3$ input
+occupies 150,528 bytes, so we can copy it into DTCM once.
+We gather the 27 values for each output position into one row
+of a temporary matrix in DTCM (\emph{im2col}). A tile of these rows can use the
+same matrix kernel as a pointwise layer. Building only the active
+tile avoids writing a full expanded image to external memory.
+Conv0 fell from 12.47 to 5.72 million cycles.
+
+Together these software changes reduced inference from 222.43 to
+47.10 million cycles ($4.72\times$). Depthwise layers now accounted
+for 36\% of the total, enough to revisit their inner loop.

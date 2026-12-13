@@ -42,7 +42,11 @@ logic [`VLEN-1:0]                     mac_uop_vs1_data;
 logic [`VLEN-1:0]                     mac_uop_vs2_data;
 logic [`XLEN-1:0]                     mac_uop_rs1_data;
 logic [`VLEN-1:0]                     mac_uop_vs3_data;
-logic                                 mac_uop_index;
+`ifdef QMACC_ON
+logic [1:0]                           mac_uop_index;
+`else
+logic [0:0]                           mac_uop_index;
+`endif
 
 logic                                 is_vv; //1:op*vv; 0:op*vx
 logic [`VLEN-1:0]                     mac_src2;
@@ -176,6 +180,17 @@ logic                                 is_dot4_d1;
 logic [`VLENW-1:0][`WORD_WIDTH-1:0]   dot4_sum_d1;
 `endif
 
+`ifdef QMACC_ON
+// Idea 3 (#10): quad-widening signed INT8xINT8->INT32 MAC (vqmacc.vv).
+//   vd[i] += (int32)vs2[i] * (int32)vs1[i], mod 2^32 (EEW_vd=32, EEW_vs=8).
+// EX1 selects the 4 bytes for uop_index[1:0] and places byte k into byte 0 of
+// 32-bit tile k, using the 4 existing signed 8x8 multipliers at EEW8. EX2
+// sign-extends each 16-bit product to 32 bits and adds it to mac_addsrc_d1.
+logic                                 is_qmacc;
+logic                                 is_qmacc_d1;
+logic [`VLEN-1:0]                     qmacc_rslt_d1;
+`endif
+
 `ifdef TB_SUPPORT
 logic [`PC_WIDTH-1:0]                 mac_uop_pc;
 logic [`PC_WIDTH-1:0]                 mac_uop_pc_d1;
@@ -258,6 +273,26 @@ always@(*) begin
           is_vmac            = 1'b1;
         end
 `endif
+`ifdef QMACC_ON
+        VQMACC : begin
+          mac_src2           = {24'b0, mac_uop_vs2_data[mac_uop_index*32 + 24 +: 8],
+                                24'b0, mac_uop_vs2_data[mac_uop_index*32 + 16 +: 8],
+                                24'b0, mac_uop_vs2_data[mac_uop_index*32 +  8 +: 8],
+                                24'b0, mac_uop_vs2_data[mac_uop_index*32 +  0 +: 8]};
+          mac_src1           = {24'b0, mac_uop_vs1_data[mac_uop_index*32 + 24 +: 8],
+                                24'b0, mac_uop_vs1_data[mac_uop_index*32 + 16 +: 8],
+                                24'b0, mac_uop_vs1_data[mac_uop_index*32 +  8 +: 8],
+                                24'b0, mac_uop_vs1_data[mac_uop_index*32 +  0 +: 8]};
+          mac_addsrc         = mac_uop_vs3_data;
+          mac_src2_is_signed = 1'b1;
+          mac_src1_is_signed = 1'b1;
+          mac_is_widen       = 1'b0;
+          mac_keep_low_bits  = 1'b1;
+          mac_mul_reverse    = 1'b0;
+          is_vsmul           = 1'b0;
+          is_vmac            = 1'b1;
+        end
+`endif
         VMACC : begin
           mac_src2           = mac_uop_vs2_data;
           mac_src1           = mac_uop_vs1_data;
@@ -307,8 +342,8 @@ always@(*) begin
           is_vmac            = 1'b1;
         end
         VWMACCU : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
-          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
+          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_addsrc         = mac_uop_vs3_data;
           mac_src2_is_signed = 1'b0;
           mac_src1_is_signed = 1'b0;
@@ -319,8 +354,8 @@ always@(*) begin
           is_vmac            = 1'b1;
         end
         VWMACC : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
-          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
+          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_addsrc         = mac_uop_vs3_data;
           mac_src2_is_signed = 1'b1;
           mac_src1_is_signed = 1'b1;
@@ -331,8 +366,8 @@ always@(*) begin
           is_vmac            = 1'b1;
         end
         VWMACCSU : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
-          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
+          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_addsrc         = mac_uop_vs3_data;
           mac_src2_is_signed = 1'b0;
           mac_src1_is_signed = 1'b1;
@@ -391,8 +426,8 @@ always@(*) begin
           is_vmac            = 1'b0;
         end
         VWMUL : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
-          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
+          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_addsrc         = `VLEN'b0;
           mac_src2_is_signed = 1'b1;
           mac_src1_is_signed = 1'b1;
@@ -403,8 +438,8 @@ always@(*) begin
           is_vmac            = 1'b0;
         end
         VWMULU : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
-          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
+          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_addsrc         = `VLEN'b0;
           mac_src2_is_signed = 1'b0;
           mac_src1_is_signed = 1'b0;
@@ -415,8 +450,8 @@ always@(*) begin
           is_vmac            = 1'b0;
         end
         VWMULSU : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
-          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
+          mac_src1           = (`VLEN)'(mac_uop_vs1_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_addsrc         = `VLEN'b0;
           mac_src2_is_signed = 1'b1;
           mac_src1_is_signed = 1'b0;
@@ -507,6 +542,26 @@ always@(*) begin
           is_vmac            = 1'b1;
         end
 `endif
+`ifdef QMACC_ON
+        VQMACC : begin
+          mac_src2           = {24'b0, mac_uop_vs2_data[mac_uop_index*32 + 24 +: 8],
+                                24'b0, mac_uop_vs2_data[mac_uop_index*32 + 16 +: 8],
+                                24'b0, mac_uop_vs2_data[mac_uop_index*32 +  8 +: 8],
+                                24'b0, mac_uop_vs2_data[mac_uop_index*32 +  0 +: 8]};
+          mac_src1           = {24'b0, mac_uop_vs1_data[mac_uop_index*32 + 24 +: 8],
+                                24'b0, mac_uop_vs1_data[mac_uop_index*32 + 16 +: 8],
+                                24'b0, mac_uop_vs1_data[mac_uop_index*32 +  8 +: 8],
+                                24'b0, mac_uop_vs1_data[mac_uop_index*32 +  0 +: 8]};
+          mac_addsrc         = mac_uop_vs3_data;
+          mac_src2_is_signed = 1'b1;
+          mac_src1_is_signed = 1'b1;
+          mac_is_widen       = 1'b0;
+          mac_keep_low_bits  = 1'b1;
+          mac_mul_reverse    = 1'b0;
+          is_vsmul           = 1'b0;
+          is_vmac            = 1'b1;
+        end
+`endif
         VMACC : begin
           mac_src2           = mac_uop_vs2_data;
           mac_src1           = {(`VLEN-`XLEN)'('b0),mac_uop_rs1_data}; //use rs1
@@ -556,7 +611,7 @@ always@(*) begin
           is_vmac            = 1'b1;
         end
         VWMACCU : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_src1           = {(`VLEN-`XLEN)'('b0),mac_uop_rs1_data}; //use rs1
           mac_addsrc         = mac_uop_vs3_data;
           mac_src2_is_signed = 1'b0;
@@ -568,7 +623,7 @@ always@(*) begin
           is_vmac            = 1'b1;
         end
         VWMACC : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_src1           = {(`VLEN-`XLEN)'('b0),mac_uop_rs1_data}; //use rs1
           mac_addsrc         = mac_uop_vs3_data;
           mac_src2_is_signed = 1'b1;
@@ -580,7 +635,7 @@ always@(*) begin
           is_vmac            = 1'b1;
         end
         VWMACCSU : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_src1           = {(`VLEN-`XLEN)'('b0),mac_uop_rs1_data}; //use rs1
           mac_addsrc         = mac_uop_vs3_data;
           mac_src2_is_signed = 1'b0;
@@ -592,7 +647,7 @@ always@(*) begin
           is_vmac            = 1'b1;
         end
         VWMACCUS : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_src1           = {(`VLEN-`XLEN)'('b0),mac_uop_rs1_data}; //use rs1
           mac_addsrc         = mac_uop_vs3_data;
           mac_src2_is_signed = 1'b1;
@@ -652,7 +707,7 @@ always@(*) begin
           is_vmac            = 1'b0;
         end
         VWMUL : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_src1           = {(`VLEN-`XLEN)'('b0),mac_uop_rs1_data}; //use rs1
           mac_addsrc         = `VLEN'b0;
           mac_src2_is_signed = 1'b1;
@@ -664,7 +719,7 @@ always@(*) begin
           is_vmac            = 1'b0;
         end
         VWMULU : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_src1           = {(`VLEN-`XLEN)'('b0),mac_uop_rs1_data}; //use rs1
           mac_addsrc         = `VLEN'b0;
           mac_src2_is_signed = 1'b0;
@@ -676,7 +731,7 @@ always@(*) begin
           is_vmac            = 1'b0;
         end
         VWMULSU : begin
-          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index*(`VLEN/2) +: `VLEN/2]);
+          mac_src2           = (`VLEN)'(mac_uop_vs2_data[mac_uop_index[0]*(`VLEN/2) +: `VLEN/2]);
           mac_src1           = {(`VLEN-`XLEN)'('b0),mac_uop_rs1_data}; //use rs1
           mac_addsrc         = `VLEN'b0;
           mac_src2_is_signed = 1'b1;
@@ -810,6 +865,10 @@ assign is_dot4 = rs2mac_uop_valid &&
                                                (mac_uop_funct6==VDOT4A) ||(mac_uop_funct6==VDOT4AUS))));
 `endif
 
+`ifdef QMACC_ON
+assign is_qmacc = rs2mac_uop_valid && (mac_uop_funct3==OPMVV) && (mac_uop_funct6==VQMACC);
+`endif
+
 // Before using mac alu, 
 //  1.group sub-elements' sign bit
 always@(*) begin
@@ -941,6 +1000,10 @@ edff #(.T(logic [`ROB_DEPTH_WIDTH-1:0]))  u_rob_entry_delay (
 `ifdef DOT4_ON
 edff #(.T(logic))               u_is_dot4_delay (
   .clk(clk), .rst_n(rst_n), .e(!trap_flush_rvv&mac_pipe_data_en), .d(is_dot4), .q(is_dot4_d1));
+`endif
+`ifdef QMACC_ON
+edff #(.T(logic))               u_is_qmacc_delay (
+  .clk(clk), .rst_n(rst_n), .e(!trap_flush_rvv&mac_pipe_data_en), .d(is_qmacc), .q(is_qmacc_d1));
 `endif
 `ifdef REQUANT_ON
 edff #(.T(logic))               u_is_requant_delay (
@@ -1265,6 +1328,16 @@ assign mac_rslt_eew32_final_d1 = is_requant_d1 ? requant_rslt_d1 :
                                                  mac_rslt_eew32_d1;
 `endif
 
+`ifdef QMACC_ON
+always_comb begin
+  for (int k=0; k<`VLENW; k++) begin
+    qmacc_rslt_d1[`WORD_WIDTH*k +: `WORD_WIDTH] =
+      mac_addsrc_d1[`WORD_WIDTH*k +: `WORD_WIDTH] +
+      {{16{mac8_out_d1[k*16][15]}}, mac8_out_d1[k*16]};
+  end
+end
+`endif
+
 //Output pack
 `ifdef TB_SUPPORT
   assign mac2rob_uop_data.uop_pc    = mac_uop_pc_d1;
@@ -1297,7 +1370,11 @@ always_comb begin
       update_vxsat            = update_vxsat_eew16_d1;
     end
     default: begin  // EEW8
-      mac2rob_uop_data.w_data = mac_rslt_eew8_d1; 
+`ifdef QMACC_ON
+      mac2rob_uop_data.w_data = is_qmacc_d1 ? qmacc_rslt_d1 : mac_rslt_eew8_d1;
+`else
+      mac2rob_uop_data.w_data = mac_rslt_eew8_d1;
+`endif
       update_vxsat            = update_vxsat_eew8_d1;
     end
   endcase

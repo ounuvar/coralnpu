@@ -11,7 +11,9 @@
 \pgfplotsset{compat=1.18}
 \usetikzlibrary{positioning,fit}
 
+\definecolor{reportlink}{HTML}{00686C}
 \begin{document}
+\hypersetup{colorlinks=true,linkcolor=reportlink,citecolor=reportlink,urlcolor=reportlink}
 % Allow extra inter-word space before a line overflows (narrow two-column lists).
 \setlength{\emergencystretch}{1em}
 
@@ -34,15 +36,16 @@
 \maketitle
 
 \input{1.introduction}
-\input{2.background}
-\input{3.methodology}
+\input{fullwidth-2.background}
+\input{fullwidth-3.methodology}
 \input{4.approach}
-\input{5.fpga}
-\input{6.verification}
-\input{7.results}
+\input{fullwidth-5.fpga}
+\input{fullwidth-6.verification}
+\input{fullwidth-7.results}
 \input{8.related_work}
-\input{9.conclusion}
+\input{fullwidth-9.conclusion}
 
+\balance
 \bibliographystyle{acm}
 \bibliography{ref}
 
