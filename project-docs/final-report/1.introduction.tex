@@ -43,31 +43,9 @@ We instead folded the input zero-point correction into the bias
 and reused the vector multipliers to accumulate one product per
 channel directly into 32 bits.
 
-\begin{table}[ht]
-\centering
-\caption{Where to find the details behind each slide.}
-\label{tab:guide}
-\footnotesize
-\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}cll@{}}
-\toprule
-Slide & Topic & Sections \\
-\midrule
-2 & Architecture and FPGA port & \ref{sec:background}, \ref{sec:fpga} \\
-3 & Model, input and memory & \ref{sec:background}, \ref{sec:method} \\
-4 & Software baselines & \ref{sec:method}, \ref{sec:baseline} \\
-5 & Dot product and requantization & \ref{sec:dot}, \ref{sec:requant} \\
-6 & Matrix unit & \ref{sec:engine} \\
-7 & DMA and kernel optimizations & \ref{sec:dma} \\
-8 & Depthwise MAC & \ref{sec:depthwise} \\
-9 & Latency, area and timing & \ref{sec:results-sw}, \ref{sec:results-hw} \\
-9 & Correctness checks & \ref{sec:verification}, \ref{sec:results-f2} \\
-10 & Trade-offs and conclusions & \ref{sec:results-discussion}, \ref{sec:conclusion} \\
-\bottomrule
-\end{tabular*}
-\end{table}
-
 \paragraph{Implementation and measurements.}
 The \href{https://github.com/ounuvar/coralnpu/tree/8a5e97cf3c5b4dbe99d29b6a071baafee8dcb4f4}{experiment source}
 contains the hardware, kernels and F2 runner for the final configuration.
-Table~\ref{tab:f2} gives the end-to-end measurements, and
-Table~\ref{tab:layercycles} breaks them down by layer.
+Table~\ref{tab:progress} shows how each step changed inference time.
+Appendices~\ref{app:runs} and~\ref{app:hardware} give the full
+measurements for the kernels and FPGA builds.

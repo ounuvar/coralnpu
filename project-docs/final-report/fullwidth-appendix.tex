@@ -1,0 +1,178 @@
+% #66. Full-width runs and per-layer counters from the logs listed in fullwidth-7.results.tex.
+\setlength{\intextsep}{7pt}
+\setlength{\textfloatsep}{9pt}
+\setlength{\floatsep}{9pt}
+\section{Inference measurements}
+\label{app:runs}
+Each row in Table~\ref{tab:f2} covers one inference at 50~MHz.
+Stall counters can overlap (Section~\ref{sec:method}). Dashes mark
+missing counters in the two runs that timed out after the first pass
+(Section~\ref{sec:results-f2}).
+
+\begin{table}[!ht]
+\centering
+\caption{Full-width F2 runs. The middle four rows each start from the vectorized baseline.
+The last six start with both
+vector extensions, the matrix unit and Conv0 row tiling, then add one change per row.
+Speedups use unrounded counts.}
+\label{tab:f2}
+\footnotesize
+\renewcommand{\arraystretch}{0.97}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{One inference} & \multicolumn{2}{c}{Speedup ($\times$)} & \multicolumn{2}{c}{Cycles (\%)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+Configuration & Cycles (M) & Instr. (M) & Time (s) & vs.\ scalar & vs.\ vector & Mem.\ stall & Ext.\ wait \\
+\midrule
+Scalar baseline & 28,143.37 & 4,997.01 & 562.87 & 1.00 & 0.049 & --- & --- \\
+Vectorized baseline & 1,384.09 & 161.35 & 27.68 & 20.33 & 1.00 & 91.7 & 79.8 \\
+\midrule
+Dot product only & 591.81 & 67.55 & 11.84 & 47.55 & 2.34 & --- & --- \\
+Requantization only & 1,369.11 & 158.99 & 27.38 & 20.56 & 1.01 & 91.8 & 80.2 \\
+Both vector extensions & 583.65 & 65.26 & 11.67 & 48.22 & 2.37 & 92.9 & 82.8 \\
+Matrix unit only & 276.54 & 37.79 & 5.53 & 101.77 & 5.01 & 87.5 & 77.2 \\
+\midrule
+Combined with Conv0 tiling & 222.43 & 36.09 & 4.45 & 126.53 & 6.22 & 85.5 & 74.8 \\
++ Depthwise tiling & 191.09 & 36.73 & 3.82 & 147.28 & 7.24 & 82.0 & 68.0 \\
++ Pointwise tiling & 80.38 & 37.20 & 1.61 & 350.15 & 17.22 & 58.6 & 22.3 \\
++ Quantization and pooling & 53.84 & 30.10 & 1.08 & 522.75 & 25.71 & 54.5 & 8.2 \\
++ Matrix execution for Conv0 & 47.10 & 26.36 & 0.94 & 597.54 & 29.39 & 53.1 & 9.4 \\
+\midrule
+\textbf{+ Depthwise MAC} & \textbf{43.16} & \textbf{22.88} & \textbf{0.86} & \textbf{652.00} & \textbf{32.07} & \textbf{57.2} & \textbf{11.6} \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{table}[!ht]
+\centering
+\caption{Millions of cycles by layer. DW is depthwise and PW is pointwise, including the classifier (27).
+The first four runs use vector kernels, both vector extensions, the matrix unit alone and the combined design with Conv0 tiling.
+The last three columns isolate the effect of adding the depthwise MAC and its kernel after all four software changes.}
+\label{tab:layercycles}
+\footnotesize
+\renewcommand{\arraystretch}{0.97}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}rlcrrrrrrrr@{}}
+\toprule
+& & & & \multicolumn{4}{c}{Execution strategy} & \multicolumn{3}{c}{Depthwise MAC} \\
+\cmidrule(lr){5-8}\cmidrule(l){9-11}
+Layer & Type & Output & Channels & Vector & Both ext. & Matrix & Combined & Before & After & Gain ($\times$) \\
+\midrule
+0 & Conv0 & $112\times112$ & $3\rightarrow32$ & 59.705 & 59.324 & 59.738 & 13.128 & 5.720 & 5.720 & 1.00 \\
+\addlinespace[1pt]
+1 & DW & $112\times112$ & $32$ & 7.675 & 7.095 & 7.669 & 7.094 & 2.698 & 1.590 & 1.70 \\
+2 & PW & $112\times112$ & $32\rightarrow64$ & 65.830 & 29.317 & 23.062 & 21.876 & 2.774 & 2.774 & 1.00 \\
+\addlinespace[1pt]
+3 & DW & $56\times56$ & $64$ & 8.087 & 7.547 & 8.073 & 7.531 & 2.189 & 1.821 & 1.20 \\
+4 & PW & $56\times56$ & $64\rightarrow128$ & 59.498 & 23.277 & 12.156 & 11.554 & 1.529 & 1.529 & 1.00 \\
+5 & DW & $56\times56$ & $128$ & 8.159 & 7.541 & 8.152 & 7.541 & 2.737 & 1.711 & 1.60 \\
+6 & PW & $56\times56$ & $128\rightarrow128$ & 111.995 & 40.796 & 18.372 & 17.777 & 2.184 & 2.184 & 1.00 \\
+\addlinespace[1pt]
+7 & DW & $28\times28$ & $128$ & 3.996 & 3.773 & 3.989 & 3.773 & 1.206 & 0.974 & 1.24 \\
+8 & PW & $28\times28$ & $128\rightarrow256$ & 56.499 & 20.643 & 7.256 & 6.954 & 1.026 & 1.026 & 1.00 \\
+9 & DW & $28\times28$ & $256$ & 4.593 & 4.251 & 4.592 & 4.249 & 1.519 & 1.072 & 1.42 \\
+10 & PW & $28\times28$ & $256\rightarrow256$ & 109.411 & 38.283 & 11.717 & 11.412 & 1.620 & 1.620 & 1.00 \\
+\addlinespace[1pt]
+11 & DW & $14\times14$ & $256$ & 2.023 & 1.899 & 2.020 & 1.900 & 0.688 & 0.575 & 1.20 \\
+12 & PW & $14\times14$ & $256\rightarrow512$ & 56.758 & 20.074 & 5.115 & 4.963 & 0.885 & 0.885 & 1.00 \\
+13 & DW & $14\times14$ & $512$ & 2.766 & 2.561 & 2.765 & 2.561 & 0.929 & 0.800 & 1.16 \\
+14 & PW & $14\times14$ & $512\rightarrow512$ & 112.247 & 38.680 & 8.873 & 8.722 & 1.491 & 1.492 & 1.00 \\
+15 & DW & $14\times14$ & $512$ & 2.767 & 2.561 & 2.764 & 2.561 & 0.930 & 0.800 & 1.16 \\
+16 & PW & $14\times14$ & $512\rightarrow512$ & 112.489 & 38.678 & 8.873 & 8.722 & 1.492 & 1.492 & 1.00 \\
+17 & DW & $14\times14$ & $512$ & 2.767 & 2.561 & 2.765 & 2.561 & 0.930 & 0.800 & 1.16 \\
+18 & PW & $14\times14$ & $512\rightarrow512$ & 112.483 & 38.678 & 8.873 & 8.722 & 1.492 & 1.492 & 1.00 \\
+19 & DW & $14\times14$ & $512$ & 2.768 & 2.561 & 2.765 & 2.562 & 0.929 & 0.800 & 1.16 \\
+20 & PW & $14\times14$ & $512\rightarrow512$ & 112.487 & 38.679 & 8.873 & 8.722 & 1.492 & 1.492 & 1.00 \\
+21 & DW & $14\times14$ & $512$ & 2.768 & 2.561 & 2.765 & 2.561 & 0.929 & 0.800 & 1.16 \\
+22 & PW & $14\times14$ & $512\rightarrow512$ & 112.494 & 38.680 & 8.873 & 8.722 & 1.491 & 1.492 & 1.00 \\
+\addlinespace[1pt]
+23 & DW & $7\times7$ & $512$ & 1.046 & 0.981 & 1.045 & 0.981 & 0.480 & 0.455 & 1.06 \\
+24 & PW & $7\times7$ & $512\rightarrow1024$ & 65.283 & 23.503 & 4.668 & 4.589 & 1.158 & 1.158 & 1.00 \\
+25 & DW & $7\times7$ & $1024$ & 1.767 & 1.636 & 1.767 & 1.629 & 0.640 & 0.677 & 0.95 \\
+26 & PW & $7\times7$ & $1024\rightarrow1024$ & 129.358 & 46.155 & 8.654 & 8.575 & 2.170 & 2.170 & 1.00 \\
+\addlinespace[1pt]
+27 & PW & $1\times1$ & $1024\rightarrow1001$ & 27.683 & 12.711 & 1.802 & 1.797 & 1.850 & 1.850 & 1.00 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\clearpage
+\section{FPGA builds and measurement records}
+\label{app:hardware}
+\subsection{Resource cost of the original extensions}
+We used the same 50~MHz constraint for every out-of-context build.
+Table~\ref{tab:area} reports the routed subsystem alone. The
+\href{https://github.com/ounuvar/coralnpu/issues/17#issuecomment-7494318092}{original synthesis results}
+cover the vector core and the individual extensions at \texttt{124d7a1b}.
+The combined build used \texttt{2faeb9f2}. We synthesized the two
+vector extensions separately for area comparisons even though we
+used a single combined image for their F2 performance measurements.
+
+\begin{table}[!ht]
+  \caption{Resources and timing at 50~MHz after place and route (VU47P,
+    out of context, Vivado~2023.2.2). The vector core row gives totals. Other rows give
+    changes from that core, except WNS and WHS, which are absolute. Power is
+    Vivado's vectorless estimate. WNS and WHS denote worst setup and hold slack. No row includes the depthwise MAC.}
+  \label{tab:area}
+  \footnotesize
+  % Source: #17, issuecomment-7494318092 (commit 124d7a1b). All (1+2+4+5 hardware =
+  % matrix with DOT4_ON REQUANT_ON) at 2faeb9f2, same HDL; logs/p17/ooc_all.
+  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
+    \toprule
+    Hardware & LUT & FF & DSP & BRAM & URAM & WNS (ns) & WHS (ns) & Power (W) \\
+    \midrule
+    Vector core & 437,329 & 125,233 & 392 & 0 & 138 & +0.329 & +0.010 & 4.197 \\
+    Dot product & +860    & +24     & 0   & 0 & 0   & +0.132 & +0.010 & +0.009 \\
+    Requantization & +4,129  & +162    & $-$8 & 0 & 0  & +0.743 & +0.009 & +0.029 \\
+    Both vector extensions & +5,792  & +463    & $-$8 & 0 & 0  & +0.901 & +0.010 & +0.024 \\
+    Matrix unit & +195,576 & +31,939 & +448 & 0 & +32 & +1.186 & +0.010 & +0.098 \\
+    Matrix and both extensions & +201,312 & +32,197 & +440 & 0 & +32 & +1.762 & +0.010 & +0.105 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\subsection{Timing of the deployed images}
+The F2 timing checks include the full AWS Shell and custom logic.
+We matched each run to its image ID and checked the routed setup
+and hold reports. All five images had zero failing endpoints.
+The smallest setup margin was $+0.002$~ns on the matrix-only image.
+
+\begin{table}[!ht]
+\centering
+\caption{F2 timing after integration with the AWS Shell (Vivado
+2025.2, 50~MHz NPU clock). Each row is one FPGA image.}
+\label{tab:shell}
+\small
+% S3 afi/cl_coralnpu-*/logs/afi-*/..._timing_summary.rpt; mapped via DescribeFpgaImages.
+% AGFI suffixes by row: 0778d7e3946cffe9a, 02aa1e4f6e784ab8e, 00e121aa18cda4109,
+% 09a5945e77f6e5f79, 0613694950e5a519c.
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lllrr@{}}
+\toprule
+Software runs & FPGA image ID & RTL commit & Setup (ns) & Hold (ns) \\
+\midrule
+Both baselines & \texttt{agfi-0778d7e3946cffe9a} & \texttt{c98b282f} & +0.034 & +0.010 \\
+One or both vector extensions & \texttt{agfi-02aa1e4f6e784ab8e} & \texttt{c98b282f} & +0.023 & +0.010 \\
+Matrix unit alone & \texttt{agfi-00e121aa18cda4109} & \texttt{9dab3297} & +0.002 & +0.010 \\
+Combined design and software variants & \texttt{agfi-09a5945e77f6e5f79} & \texttt{ddceacd9} & +0.016 & +0.010 \\
+Depthwise MAC & \texttt{agfi-0613694950e5a519c} & \texttt{5d326f43} & +0.006 & +0.010 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{Reproducing the comparisons}
+The
+\href{https://github.com/ounuvar/coralnpu/blob/9bfd8257d37640fe59d3c9d32ba6c7b614053907/MOBILENET_1_0_RESULTS.md}{width experiment}
+records the model hash, toolchain and executable bundles for the vectorized baseline, both vector extensions, the matrix unit
+alone and the combined design with Conv0 row tiling. The
+\href{https://github.com/ounuvar/coralnpu/blob/8a5e97cf3c5b4dbe99d29b6a071baafee8dcb4f4/MOBILENET_1_0_OPT_RESULTS.md}{optimization results}
+record subsequent builds. Where the summary and run logs differ,
+we use the logs for verification status and sum the individual
+layers before rounding. For example, the 13 depthwise layers in
+the final design sum to 12,871,745 cycles. We count the classifier as
+pointwise and subtract all 28 layers from the inference total to
+obtain the time outside convolution.
+
+For the earlier quarter-width experiment, the
+\href{https://github.com/ounuvar/coralnpu/issues/17#issuecomment-7534081458}{F2 records}
+give 59.73 million cycles for the vectorized baseline and 38.34 million
+for the combined design. Table~\ref{tab:width} compares the two
+alternatives tested independently on each model.

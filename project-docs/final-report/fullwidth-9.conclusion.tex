@@ -3,34 +3,23 @@
 \label{sec:conclusion}
 % Owner: @AayushMerchant. Only the owner edits this file; send changes to them on #66.
 
-On the 50~MHz AWS F2 prototype, full-width INT8 MobileNet v1
-took 0.86 seconds per inference. The largest single improvement
-came before we modified the hardware. Replacing the scalar
-convolution paths with vector kernels gave a $20.3\times$
-speedup. The hardware extensions and subsequent kernel changes
-together delivered another $32.07\times$, for $652\times$ overall.
+Our largest single gain came from fixing a software dispatch
+rule. Vectorizing the regular convolutions sped up MobileNet v1
+by $20.3\times$ on the original hardware. Hardware extensions
+and further kernel changes delivered another $32.07\times$,
+bringing inference to 0.86 seconds on the 50~MHz F2 prototype,
+$652\times$ faster overall.
 
-\paragraph{Reuse the arithmetic already available.}
-The dot product and fused requantization used the existing vector
-multipliers. Together they made inference $2.37\times$ faster
-than the vectorized baseline for 1.3\% more LUTs. The matrix unit
-cost considerably more area, but its ability to reuse weights across
-pixels made it especially effective on the full-width model.
+The dot product and fused requantization reused the vector
+multipliers to give a $2.37\times$ speedup for 1.3\% more LUTs.
+The matrix unit cost more area, but its weight reuse paid off on
+the wider layers. Once it was active, keeping data on chip and
+optimizing the remaining kernels brought inference from 4.45 to
+0.94 seconds on the same FPGA image.
 
-\paragraph{Keep data close to the compute units.}
-Once the matrix unit was active and Conv0 used row tiling, external
-memory waits occupied 74.8\% of inference cycles. On that same FPGA
-image, tiling the remaining layers and optimizing the other kernels
-cut inference from 4.45 to 0.94 seconds. When we added pointwise tiling,
-the full model retired slightly more instructions, yet it finished
-sooner because it spent less time waiting for data.
-
-\paragraph{Measure again after each change.}
+Profiling after each change guided our hardware choices.
 Depthwise convolution accounted for just 3.7\% of the vectorized
-baseline. By the time the other kernels were optimized, its share
-had grown to 35.7\%. That shift justified adding
-\texttt{vqmacc.vv}, which brought inference to 0.86 seconds.
-Pointwise layers now take 52.5\% of the total. Our next step would
-be to measure how much of that time goes into arranging data for
-the matrix unit and how much goes into the matrix operations
-themselves.
+baseline. Its share grew to 35.7\% as the other kernels got faster.
+That shift justified adding \texttt{vqmacc.vv}. Pointwise layers
+now take over half the runtime, so we would next time each phase
+of the pointwise kernel separately.

@@ -2,7 +2,7 @@
 \subsection{DMA tiling and kernel optimizations}
 \label{sec:dma}
 % Idea 4 and follow-on experiments. See vme_tile_plan.h and MOBILENET_1_0_OPT_RESULTS.md.
-In the Ideal configuration, the processor spent 166.27 million
+Even with matrix execution and Conv0 row tiling, the processor spent 166.27 million
 of its 222.43 million cycles waiting for external memory.
 To avoid fetching the same data repeatedly, we kept frequently
 used inputs or weights on chip. We reserved 512~KiB of DTCM for

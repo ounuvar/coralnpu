@@ -12,21 +12,20 @@ layers, so all 15 regular convolutions ran scalar reference code.
 The 13 depthwise layers already had a vector path
 (Table~\ref{tab:profile}).
 
-\begin{table}[t]
+\begin{table}[!ht]
 \centering
-\caption{Kernel selection for the 28 convolution layers. The final
-column includes the software and hardware changes described below.}
+\caption{Kernel selection for all 28 convolution layers.}
 \label{tab:profile}
 \small
-\begin{tabular}{@{}llll@{}}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llll@{}}
 \toprule
-Layer group & B & S & Final \\
+Layer group & Stock & Vectorized & Final design \\
 \midrule
-Conv0 (1) & Scalar & RVV & Matrix via im2col \\
-Pointwise (14) & Scalar & RVV & Matrix \\
-Depthwise (13) & RVV & RVV & RVV with \texttt{vqmacc.vv} \\
+Conv0 (1) & Scalar & Vector & Matrix via im2col \\
+Pointwise (14) & Scalar & Vector & Matrix \\
+Depthwise (13) & Vector & Vector & Vector with \texttt{vqmacc.vv} \\
 \bottomrule
-\end{tabular}
+\end{tabular*}
 \end{table}
 
 We added RVV kernels for both missing shapes. For a pointwise layer,
@@ -37,7 +36,7 @@ the FPGA image, inference fell from 562.87 to 27.68 seconds.
 This $20.3\times$ software gain sets the starting point for the hardware
 experiments.
 
-In S, the 14 pointwise layers still consumed 1,244.52 million of
+After vectorization, the 14 pointwise layers still consumed 1,244.52 million of
 1,384.09 million cycles. We first reduced the instructions needed for
 each dot product and its output conversion. We then tested how much
 more we could gain by reusing operands across pixels.

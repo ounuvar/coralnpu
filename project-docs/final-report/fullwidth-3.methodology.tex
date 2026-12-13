@@ -20,42 +20,21 @@ $s=12345$. For each byte, update $s=(1664525s+1013904223)\bmod 2^{32}$
 and take the high byte. We do not measure ImageNet
 classification accuracy.
 
-\paragraph{Two baselines.} B runs the stock kernels from
-\texttt{baseline-v0} in our F2 harness. S uses our vector convolution
-kernels on the same FPGA image. Dividing B's cycles by S's isolates
-the first software improvement. We use S as the reference for hardware
-comparisons and report the gain over the previous step when evaluating
-a new kernel.
+\paragraph{Two baselines.} We ran the stock kernels from
+\texttt{baseline-v0} in our F2 harness. We call this the scalar
+baseline because all 15 regular convolutions ran scalar code.
+Depthwise convolutions already used vectors. For the vectorized
+baseline we changed only the regular convolution kernels, keeping
+the FPGA image fixed. We used this faster baseline to evaluate
+the vector extensions and the matrix unit.
 
-\begin{table}[t]
-\centering
-\caption{Full-width F2 configurations. Numbers identify the original
-project ideas.}
-\label{tab:configs}
-\small
-\begin{tabular}{@{}l p{0.69\linewidth}@{}}
-\toprule
-Name & Enabled features \\
-\midrule
-B & Stock software on the vector core \\
-S & B with vectorized regular convolutions \\
-1, 2 & S with dot product or fused requantization, tested separately \\
-1+2 & S with both vector extensions \\
-5 & S with matrix execution for pointwise layers \\
-Ideal & 1+2 with matrix selection and DMA row tiling for Conv0 (ideas 5 and 4) \\
-Optimized & Ideal with depthwise and pointwise tiling, faster quantization and pooling, and matrix execution for Conv0 \\
-Final & Optimized with the depthwise MAC and its kernel (idea 3) \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\paragraph{Separating hardware and software.} Table~\ref{tab:configs}
-lists the paths enabled in software. The individual tests of ideas 1
-and 2 use the same image as 1+2 and enable one instruction family at a
-time. The steps from Ideal through Optimized use a single FPGA image.
-Only the final step in that sequence requires new RTL. We use Bazel
-flags to choose kernels and Chisel parameters and SystemVerilog defines
-to select hardware at build time.
+\paragraph{Separating hardware and software.} We selected kernels
+with Bazel flags and hardware with Chisel parameters and SystemVerilog
+defines. To compare the dot product and fused requantization, we
+loaded one image containing both extensions and enabled them in
+software separately and together. Once we combined these extensions
+with the matrix unit, we kept that image fixed for all four software
+optimizations. The depthwise MAC required a new image.
 
 \paragraph{What the timer covers.} On an AWS F2 \texttt{f2.6xlarge},
 the runner allocates tensors and fills the input before reading
