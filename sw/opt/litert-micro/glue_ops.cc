@@ -47,8 +47,9 @@ TfLiteStatus EvalQuantizeOpt(TfLiteContext *context, TfLiteNode *node) {
 
   const bool same_scale =
       (data->requantize_output_multiplier == (1 << 30) && data->requantize_output_shift == 1);
-  const bool uint8_to_int8 = (input->type == kTfLiteUInt8 && output->type == kTfLiteInt8 &&
-                              (data->input_zero_point - data->quantization_params.zero_point) == 128);
+  const bool uint8_to_int8 =
+      (input->type == kTfLiteUInt8 && output->type == kTfLiteInt8 &&
+       (data->input_zero_point - data->quantization_params.zero_point) == 128);
   const bool int8_to_uint8 =
       (input->type == kTfLiteInt8 && output->type == kTfLiteUInt8 &&
        (data->input_zero_point - data->quantization_params.zero_point) == -128);
@@ -142,11 +143,11 @@ TfLiteStatus EvalMeanOpt(TfLiteContext *context, TfLiteNode *node) {
     return tflite::EvalMeanHelper(context, node, op_data);
   }
 
-  uint8_t *const base       = TileArena();
-  int8_t *const dtcm_in     = reinterpret_cast<int8_t *>(base + in_off);
-  int8_t *const dtcm_out    = reinterpret_cast<int8_t *>(base + out_off);
-  const int8_t *const src   = tflite::micro::GetTensorData<int8_t>(input);
-  int8_t *const dst         = tflite::micro::GetTensorData<int8_t>(output);
+  uint8_t *const base     = TileArena();
+  int8_t *const dtcm_in   = reinterpret_cast<int8_t *>(base + in_off);
+  int8_t *const dtcm_out  = reinterpret_cast<int8_t *>(base + out_off);
+  const int8_t *const src = tflite::micro::GetTensorData<int8_t>(input);
+  int8_t *const dst       = tflite::micro::GetTensorData<int8_t>(output);
 
   CopyChain chain;
   chain.Init(base, kGlueChainCopies);
@@ -164,9 +165,9 @@ TfLiteStatus EvalMeanOpt(TfLiteContext *context, TfLiteNode *node) {
   shift           = std::min(shift, 31 + op_data->shift);
   const int32_t mult =
       static_cast<int32_t>((static_cast<int64_t>(op_data->multiplier) << shift) / n);
-  const int out_shift      = op_data->shift - shift;
-  const int32_t init_bias  = -op_data->input_zp * num_pixels;
-  const int32_t output_zp  = op_data->output_zp;
+  const int out_shift     = op_data->shift - shift;
+  const int32_t init_bias = -op_data->input_zp * num_pixels;
+  const int32_t output_zp = op_data->output_zp;
 
   int32_t acc_buf[16];
   int c = 0;
@@ -181,8 +182,8 @@ TfLiteStatus EvalMeanOpt(TfLiteContext *context, TfLiteNode *node) {
     }
     __riscv_vse32_v_i32m4(acc_buf, acc, vl);
     for (size_t j = 0; j < vl; ++j) {
-      int32_t val     = tflite::MultiplyByQuantizedMultiplier(acc_buf[j], mult, out_shift) + output_zp;
-      val             = std::min<int32_t>(std::max<int32_t>(val, -128), 127);
+      int32_t val = tflite::MultiplyByQuantizedMultiplier(acc_buf[j], mult, out_shift) + output_zp;
+      val         = std::min<int32_t>(std::max<int32_t>(val, -128), 127);
       dtcm_out[c + j] = static_cast<int8_t>(val);
     }
     c += static_cast<int>(vl);

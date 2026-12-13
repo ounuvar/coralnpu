@@ -131,7 +131,7 @@ class OpResolver : public tflite::MicroMutableOpResolver<11> {
 #else
 using OpResolver = tflite::MicroMutableOpResolver<11>;
 #endif
-using Invoke     = TfLiteStatus (*)(TfLiteContext *, TfLiteNode *);
+using Invoke = TfLiteStatus (*)(TfLiteContext *, TfLiteNode *);
 
 Invoke opt_conv = nullptr;
 Invoke opt_dw   = nullptr;

@@ -411,7 +411,8 @@ void DepthwiseConv3x3Qmacc(const DepthwiseParams &params, const int32_t *output_
                            const int8_t *f_local, const int32_t *bias_local,
                            const RuntimeShape &out_shape, int8_t *out_data, int out_y_top,
                            int out_y_bottom, int out_x_left, int out_x_right) {
-  if (out_y_top >= out_y_bottom || out_x_left >= out_x_right) return;
+  if (out_y_top >= out_y_bottom || out_x_left >= out_x_right)
+    return;
   const int stride_w                 = params.stride_width;
   const int stride_h                 = params.stride_height;
   const int pad_w                    = params.padding_values.width;
@@ -429,9 +430,10 @@ void DepthwiseConv3x3Qmacc(const DepthwiseParams &params, const int32_t *output_
   const int out_w   = out_shape.Dims(2);
   const int out_d   = out_shape.Dims(3);
 
-  const uint32_t clamp = (static_cast<uint32_t>(static_cast<uint8_t>(output_activation_max)) << 24) |
-                         (static_cast<uint32_t>(static_cast<uint8_t>(output_activation_min)) << 16) |
-                         (static_cast<uint32_t>(output_offset) & 0xffff);
+  const uint32_t clamp =
+      (static_cast<uint32_t>(static_cast<uint8_t>(output_activation_max)) << 24) |
+      (static_cast<uint32_t>(static_cast<uint8_t>(output_activation_min)) << 16) |
+      (static_cast<uint32_t>(output_offset) & 0xffff);
   int32_t eff_bias[16] __attribute__((aligned(16)));
   int32_t shift_buf[16] __attribute__((aligned(16)));
 
@@ -481,16 +483,17 @@ void DepthwiseConv3x3Qmacc(const DepthwiseParams &params, const int32_t *output_
             "v21", "v22", "v23", "v24", "memory");
 
       for (int out_y = out_y_top; out_y < out_y_bottom; ++out_y) {
-        if (out_x_left >= out_x_right) continue;
+        if (out_x_left >= out_x_right)
+          continue;
 
         // Interior [out_x_left, out_x_right)
-        const int in_y0       = out_y * stride_h - pad_h;
-        const int in_x_start  = out_x_left * stride_w - pad_w;
-        const int8_t *row0    = in_batch + (in_y0 + 0) * in_row_stride + in_x_start * in_d + ch;
-        const int8_t *row1    = in_batch + (in_y0 + 1) * in_row_stride + in_x_start * in_d + ch;
-        const int8_t *row2    = in_batch + (in_y0 + 2) * in_row_stride + in_x_start * in_d + ch;
-        int8_t *out_ptr       = out_batch + out_y * out_row_stride + out_x_left * out_d + ch;
-        const int interior_w  = out_x_right - out_x_left;
+        const int in_y0      = out_y * stride_h - pad_h;
+        const int in_x_start = out_x_left * stride_w - pad_w;
+        const int8_t *row0   = in_batch + (in_y0 + 0) * in_row_stride + in_x_start * in_d + ch;
+        const int8_t *row1   = in_batch + (in_y0 + 1) * in_row_stride + in_x_start * in_d + ch;
+        const int8_t *row2   = in_batch + (in_y0 + 2) * in_row_stride + in_x_start * in_d + ch;
+        int8_t *out_ptr      = out_batch + out_y * out_row_stride + out_x_left * out_d + ch;
+        const int interior_w = out_x_right - out_x_left;
 
         if (stride_w == 1) {
           // Preload columns 0 and 1 of all 3 rows into v25..v30.
@@ -509,7 +512,7 @@ void DepthwiseConv3x3Qmacc(const DepthwiseParams &params, const int32_t *output_
           const int8_t *p0 = row0 + 2 * in_d;
           const int8_t *p1 = row1 + 2 * in_d;
           const int8_t *p2 = row2 + 2 * in_d;
-          int k = 0;
+          int k            = 0;
           // 2-pixel interleaved loop: zero vmv1r.v, alternating acc0 (v4..v7) & acc1 (v8..v11).
           for (; k + 1 < interior_w; k += 2) {
             const int8_t *p0b = p0 + in_d;
@@ -613,7 +616,7 @@ void DepthwiseConv3x3Qmacc(const DepthwiseParams &params, const int32_t *output_
           const int8_t *p1 = row1 + in_d;
           const int8_t *p2 = row2 + in_d;
           const int step2  = 2 * in_d;
-          int k = 0;
+          int k            = 0;
           // 2-pixel interleaved stride-2 loop: zero vmv1r.v.
           for (; k + 1 < interior_w; k += 2) {
             const int8_t *q0 = p0;
@@ -722,7 +725,6 @@ void DepthwiseConv3x3Qmacc(const DepthwiseParams &params, const int32_t *output_
                 : "v4", "v5", "v6", "v7", "v26", "v28", "v30", "v31", "memory");
           }
         }
-
       }
 
       ch += static_cast<int>(vl);

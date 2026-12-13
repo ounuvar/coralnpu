@@ -1765,8 +1765,8 @@ static TfLiteStatus PrepareMatrixEngine(TfLiteContext *context, TfLiteNode *node
                                         const TfLiteTensor *input, const TfLiteTensor *filter,
                                         OpDataConvCustom *data) {
   data->vme_weights = nullptr;
-  if (input->type != kTfLiteInt8 || filter->type != kTfLiteInt8 ||
-      filter->data.int8 == nullptr || data->filter_zero_point != 0) {
+  if (input->type != kTfLiteInt8 || filter->type != kTfLiteInt8 || filter->data.int8 == nullptr ||
+      data->filter_zero_point != 0) {
     return kTfLiteOk;
   }
   const int in_d  = input->dims->data[3];

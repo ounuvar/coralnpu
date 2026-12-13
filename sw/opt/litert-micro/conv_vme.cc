@@ -478,28 +478,36 @@ bool RunVmeConv3x3Dtcm(const tflite::ConvParams &params, const ConvVmeWeights &w
     return false;
   }
 
-  const int n_padded            = RoundUp(output_depth, kTileDim);
-  const int n_blocks            = n_padded / kTileDim;
-  const uint32_t chain_bytes    = CopyChain::StorageBytes(10);
-  const uint32_t b_bytes        = static_cast<uint32_t>(n_blocks * weights.k_padded * kTileDim);
-  const uint32_t bias_bytes     = RoundUp16(static_cast<uint32_t>(output_depth) * sizeof(int32_t));
-  const uint32_t mult_bytes     = RoundUp16(static_cast<uint32_t>(output_depth) * sizeof(int32_t));
-  const uint32_t shift_bytes    = RoundUp16(static_cast<uint32_t>(output_depth));
-  const uint32_t a_bytes        = RoundUp16(static_cast<uint32_t>(weights.k_padded * kTileDim));
-  const uint32_t accs_bytes     = static_cast<uint32_t>(kTileDim * n_padded * sizeof(int32_t));
-  const uint32_t in_bytes       = static_cast<uint32_t>(input_height * input_width * input_depth);
-  const uint32_t out_row_bytes  = static_cast<uint32_t>(output_width * output_depth);
+  const int n_padded           = RoundUp(output_depth, kTileDim);
+  const int n_blocks           = n_padded / kTileDim;
+  const uint32_t chain_bytes   = CopyChain::StorageBytes(10);
+  const uint32_t b_bytes       = static_cast<uint32_t>(n_blocks * weights.k_padded * kTileDim);
+  const uint32_t bias_bytes    = RoundUp16(static_cast<uint32_t>(output_depth) * sizeof(int32_t));
+  const uint32_t mult_bytes    = RoundUp16(static_cast<uint32_t>(output_depth) * sizeof(int32_t));
+  const uint32_t shift_bytes   = RoundUp16(static_cast<uint32_t>(output_depth));
+  const uint32_t a_bytes       = RoundUp16(static_cast<uint32_t>(weights.k_padded * kTileDim));
+  const uint32_t accs_bytes    = static_cast<uint32_t>(kTileDim * n_padded * sizeof(int32_t));
+  const uint32_t in_bytes      = static_cast<uint32_t>(input_height * input_width * input_depth);
+  const uint32_t out_row_bytes = static_cast<uint32_t>(output_width * output_depth);
 
-  auto align32 = [](uint32_t x) -> uint32_t { return (x + 31u) & ~31u; };
-  uint32_t off = align32(chain_bytes);
-  const uint32_t b_off    = off; off = align32(off + b_bytes);
-  const uint32_t bias_off = off; off = align32(off + bias_bytes);
-  const uint32_t mult_off = off; off = align32(off + mult_bytes);
-  const uint32_t sl_off   = off; off = align32(off + shift_bytes);
-  const uint32_t sr_off   = off; off = align32(off + shift_bytes);
-  const uint32_t a_off    = off; off = align32(off + a_bytes);
-  const uint32_t accs_off = off; off = align32(off + accs_bytes);
-  const uint32_t in_off   = off; off = align32(off + in_bytes);
+  auto align32            = [](uint32_t x) -> uint32_t { return (x + 31u) & ~31u; };
+  uint32_t off            = align32(chain_bytes);
+  const uint32_t b_off    = off;
+  off                     = align32(off + b_bytes);
+  const uint32_t bias_off = off;
+  off                     = align32(off + bias_bytes);
+  const uint32_t mult_off = off;
+  off                     = align32(off + mult_bytes);
+  const uint32_t sl_off   = off;
+  off                     = align32(off + shift_bytes);
+  const uint32_t sr_off   = off;
+  off                     = align32(off + shift_bytes);
+  const uint32_t a_off    = off;
+  off                     = align32(off + a_bytes);
+  const uint32_t accs_off = off;
+  off                     = align32(off + accs_bytes);
+  const uint32_t in_off   = off;
+  off                     = align32(off + in_bytes);
 
   if (off >= budget)
     return false;
@@ -514,15 +522,15 @@ bool RunVmeConv3x3Dtcm(const tflite::ConvParams &params, const ConvVmeWeights &w
     return false;
   const uint32_t out_off[2] = {off, off + strip_bytes};
 
-  uint8_t *const base     = TileArena();
-  int8_t *const b_dtcm    = reinterpret_cast<int8_t *>(base + b_off);
-  int32_t *const bias_d   = reinterpret_cast<int32_t *>(base + bias_off);
-  int32_t *const mult_d   = reinterpret_cast<int32_t *>(base + mult_off);
-  uint8_t *const sl_d     = base + sl_off;
-  uint8_t *const sr_d     = base + sr_off;
-  int8_t *const a_block   = reinterpret_cast<int8_t *>(base + a_off);
-  int32_t *const accs     = reinterpret_cast<int32_t *>(base + accs_off);
-  int8_t *const in_dtcm   = reinterpret_cast<int8_t *>(base + in_off);
+  uint8_t *const base       = TileArena();
+  int8_t *const b_dtcm      = reinterpret_cast<int8_t *>(base + b_off);
+  int32_t *const bias_d     = reinterpret_cast<int32_t *>(base + bias_off);
+  int32_t *const mult_d     = reinterpret_cast<int32_t *>(base + mult_off);
+  uint8_t *const sl_d       = base + sl_off;
+  uint8_t *const sr_d       = base + sr_off;
+  int8_t *const a_block     = reinterpret_cast<int8_t *>(base + a_off);
+  int32_t *const accs       = reinterpret_cast<int32_t *>(base + accs_off);
+  int8_t *const in_dtcm     = reinterpret_cast<int8_t *>(base + in_off);
   int8_t *const out_dtcm[2] = {reinterpret_cast<int8_t *>(base + out_off[0]),
                                reinterpret_cast<int8_t *>(base + out_off[1])};
 
@@ -569,9 +577,9 @@ bool RunVmeConv3x3Dtcm(const tflite::ConvParams &params, const ConvVmeWeights &w
               for (int kx = 0; kx < 3; ++kx) {
                 const int in_x = in_x0 + kx;
                 if (in_x >= 0 && in_x < input_width) {
-                  const int8_t *px = row_ptr + in_x * 3;
-                  col[0]           = px[0];
-                  col[kTileDim]    = px[1];
+                  const int8_t *px  = row_ptr + in_x * 3;
+                  col[0]            = px[0];
+                  col[kTileDim]     = px[1];
                   col[2 * kTileDim] = px[2];
                 } else {
                   col[0]            = pad_value;
@@ -642,8 +650,8 @@ bool ConvPerChannelVmeTiledWithBudget(const tflite::ConvParams &params,
     return RunVmeConv3x3Dtcm(params, weights, output_multiplier, input_shape, input_data,
                              output_shape, output_data, budget);
   }
-  if (weights.filter_height != 1 || weights.filter_width != 1 ||
-      params.stride_height != 1 || params.stride_width != 1 || params.padding_values.height != 0 ||
+  if (weights.filter_height != 1 || weights.filter_width != 1 || params.stride_height != 1 ||
+      params.stride_width != 1 || params.padding_values.height != 0 ||
       params.padding_values.width != 0) {
     return false;
   }

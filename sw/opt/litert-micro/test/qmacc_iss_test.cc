@@ -40,18 +40,30 @@ volatile uint32_t qmacc_cycles     = 0;
 namespace {
 
 int8_t kA[32] __attribute__((aligned(16))) = {
-    -128, -128, 127, -128, 0,  1,  -1, 42, -55, 100, -100, 127, -127, 64, -64, 33,
-    -33,  17,   -17, 126,  -2, 3,  -4, 5,  -6,  7,   -8,   9,   -10,  11, -12, 127,
+    -128, -128, 127, -128, 0,  1, -1, 42, -55, 100, -100, 127, -127, 64, -64, 33,
+    -33,  17,   -17, 126,  -2, 3, -4, 5,  -6,  7,   -8,   9,   -10,  11, -12, 127,
 };
 int8_t kB[32] __attribute__((aligned(16))) = {
     -128, 127, 127, -1, 127, -128, -1, -73, 88, -12, 12, 1, -1, 64, -64, -33,
     33,   -17, 17,  -3, 125, -124, 12, -13, 14, -15, 16, 0, -1, 2,  -3,  -128,
 };
 int32_t kInit[32] __attribute__((aligned(16))) = {
-    0x7fffffff, -0x7fffffff - 1, 0,     -1,    12345, -67890, 999999, -999999,
-    42,         -42,             1000,  -1000, 7,     -7,     0x7fffc000, -0x7fffc000,
-    1,          -1,              2,     -2,    3,     -3,     4,      -4,
-    5,          -5,              6,     -6,    7,     -7,     8,      -8,
+    0x7fffffff, -0x7fffffff - 1,
+    0,          -1,
+    12345,      -67890,
+    999999,     -999999,
+    42,         -42,
+    1000,       -1000,
+    7,          -7,
+    0x7fffc000, -0x7fffc000,
+    1,          -1,
+    2,          -2,
+    3,          -3,
+    4,          -4,
+    5,          -5,
+    6,          -6,
+    7,          -7,
+    8,          -8,
 };
 int32_t kOut[32] __attribute__((aligned(16)));
 uint8_t kMask[4] __attribute__((aligned(16))) = {0xaa, 0x55, 0x0f, 0xf0};
@@ -74,7 +86,8 @@ int main() {
         : "v4", "v8", "v9", "memory");
     for (size_t i = 0; i < vl; ++i) {
       checks++;
-      if (kOut[i] != VqmaccRef(kInit[i], kA[i], kB[i])) lmul1_mismatches++;
+      if (kOut[i] != VqmaccRef(kInit[i], kA[i], kB[i]))
+        lmul1_mismatches++;
     }
   }
 
@@ -93,7 +106,8 @@ int main() {
         : "v4", "v5", "v8", "v9", "memory");
     for (size_t i = 0; i < vl; ++i) {
       checks++;
-      if (kOut[i] != VqmaccRef(kInit[i], kA[i], kB[i])) lmul2_mismatches++;
+      if (kOut[i] != VqmaccRef(kInit[i], kA[i], kB[i]))
+        lmul2_mismatches++;
     }
   }
 
@@ -112,7 +126,8 @@ int main() {
         : "v4", "v5", "v6", "v7", "v16", "v17", "memory");
     for (size_t i = 0; i < vl; ++i) {
       checks++;
-      if (kOut[i] != VqmaccRef(kInit[i], kA[i], kB[i])) lmul4_mismatches++;
+      if (kOut[i] != VqmaccRef(kInit[i], kA[i], kB[i]))
+        lmul4_mismatches++;
     }
   }
 
@@ -132,7 +147,8 @@ int main() {
           "memory");
     for (size_t i = 0; i < vl; ++i) {
       checks++;
-      if (kOut[i] != VqmaccRef(kInit[i], kA[i], kB[i])) lmul8_mismatches++;
+      if (kOut[i] != VqmaccRef(kInit[i], kA[i], kB[i]))
+        lmul8_mismatches++;
     }
   }
 
@@ -153,17 +169,18 @@ int main() {
         : "v0", "v4", "v5", "v6", "v7", "v16", "v17", "memory");
     for (size_t i = 0; i < vl; ++i) {
       checks++;
-      const bool active = ((kMask[i >> 3] >> (i & 7)) & 1) != 0;
+      const bool active  = ((kMask[i >> 3] >> (i & 7)) & 1) != 0;
       const int32_t want = active ? VqmaccRef(kInit[i], kA[i], kB[i]) : kInit[i];
-      if (kOut[i] != want) masked_mismatches++;
+      if (kOut[i] != want)
+        masked_mismatches++;
     }
   }
 
   // 6. Quick 9-tap MAC cycle comparison (vl=16): vsext+vadd+vwmacc vs vqmacc
   {
-    const size_t vl = 16;
+    const size_t vl   = 16;
     const int16_t off = 128;
-    uint32_t t0 = mcycle_read();
+    uint32_t t0       = mcycle_read();
     asm volatile(
         "vsetvli zero, %[vl], e32, m4, ta, ma\n"
         "vmv.v.i v12, 0\n"
@@ -183,7 +200,7 @@ int main() {
         :
         : [vl] "r"(vl), [off] "r"(off)
         : "v2", "v3", "v4", "v5", "v12", "v13", "v14", "v15");
-    uint32_t t1 = mcycle_read();
+    uint32_t t1   = mcycle_read();
     vwmacc_cycles = t1 - t0;
 
     t0 = mcycle_read();
@@ -196,7 +213,7 @@ int main() {
         :
         : [vl] "r"(vl)
         : "v12", "v13", "v14", "v15");
-    t1 = mcycle_read();
+    t1           = mcycle_read();
     qmacc_cycles = t1 - t0;
   }
 
