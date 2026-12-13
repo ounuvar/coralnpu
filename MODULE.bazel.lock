@@ -236,7 +236,7 @@
   "moduleExtensions": {
     "//rules:extensions.bzl%coralnpu_deps_ext": {
       "os:linux,arch:amd64": {
-        "bzlTransitiveDigest": "f34IhqBQnDqJJkYIeT2UWilJZ5/uXq0S0q4RrrIKneE=",
+        "bzlTransitiveDigest": "7J1biP9Hd99NtUXHouVcp7th4Gy1UxBzFzmvo+6GwGo=",
         "usagesDigest": "1CqV4EO7uDyVS9gQSAvjLugLlCTYAZrVJ16YUY5hgpI=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools",
@@ -464,7 +464,8 @@
                 "@@//third_party/coralnpu_mpact:0008-CoralNPU-M4-alignment.patch",
                 "@@//third_party/coralnpu_mpact:0009-Validate-rvv-lsu-legality.patch",
                 "@@//third_party/coralnpu_mpact:0100-idea2-fused-requant.patch",
-                "@@//third_party/coralnpu_mpact:0100-idea1-dot-product.patch"
+                "@@//third_party/coralnpu_mpact:0100-idea1-dot-product.patch",
+                "@@//third_party/coralnpu_mpact:0100-idea3-qmacc.patch"
               ],
               "patch_args": [
                 "-p1"
@@ -820,7 +821,8 @@
                 "@@//third_party/spike:0007-Rename-yield-macro-avoid-boost-std-conflict.patch",
                 "@@//third_party/spike:0008-Link-libstdc-explicitly-in-LIBS.patch",
                 "@@//third_party/spike:0009-Fix-Zvt-and-CoralNPU-mstatus-alignment.patch",
-                "@@//third_party/spike:0100-idea2-fused-requant.patch"
+                "@@//third_party/spike:0100-idea2-fused-requant.patch",
+                "@@//third_party/spike:0100-idea3-qmacc.patch"
               ],
               "patch_args": [
                 "-p1"
