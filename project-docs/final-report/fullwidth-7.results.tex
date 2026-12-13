@@ -5,44 +5,33 @@
 % S,1+2,5,Ideal: mnet1_0/session.log. B,1: mnet1_0_qmacc_and_ablations/*/run.log.
 % 2: mnet1_0_qmacc_v2/Idea2-vrequant-only/report.txt.
 % Intermediate stages: mnet1_0_opt, mnet1_0_glue, mnet1_0_conv0. Final: mnet1_0_qmacc_v3.
-At 50~MHz on F2, the full-width model took 9.38 minutes with stock
-software, 27.68 seconds with our vector kernels and 0.86 seconds
-with the final design. The same 43,164,435-cycle run gives two
-speedups. The $652\times$ figure includes the move from scalar to
-vector code. The $32.07\times$ figure measures everything we added
-after vectorization, including the later software changes.
+Vectorizing the regular convolutions saved almost nine minutes
+per inference. The remaining steps together sped up the vectorized
+baseline by $32.07\times$ (Table~\ref{tab:progress}). The final run
+took 43,164,435 cycles at 50~MHz, or 0.86 seconds.
 
-\begin{table*}[t]
+\begin{table}[!ht]
 \centering
-\caption{One full-width inference on F2. The first two rows establish
-the baselines. Configurations 1, 2, 1+2 and 5 each start from S.
-From Ideal onward, each row builds on the previous one. Speedups use
-unrounded cycles. Stall columns show percentages of total cycles and
-can overlap. Dashes mark missing counters. For B and 1 we verified only the output checksum (Section~\ref{sec:results-f2}).}
-\label{tab:f2}
+\caption{Time for one full-width inference on F2. Each step builds
+on the previous row. Step speedup compares consecutive rows and
+overall speedup uses the scalar baseline. Both use unrounded cycles.}
+\label{tab:progress}
 \small
-\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrr@{}}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
 \toprule
-Configuration & Cycles (M) & Instr. (M) & Time (s) & vs.\ B ($\times$) & vs.\ S ($\times$) & Memory stalls (\%) & External wait (\%) \\
+& & \multicolumn{2}{c}{Speedup} \\
+\cmidrule(l){3-4}
+Change & Time (s) & Step & Overall \\
 \midrule
-B & 28,143.37 & 4,997.01 & 562.87 & 1.00 & 0.049 & --- & --- \\
-S & 1,384.09 & 161.35 & 27.68 & 20.33 & 1.00 & 91.7 & 79.8 \\
-\midrule
-1 & 591.81 & 67.55 & 11.84 & 47.55 & 2.34 & --- & --- \\
-2 & 1,369.11 & 158.99 & 27.38 & 20.56 & 1.01 & 91.8 & 80.2 \\
-1+2 & 583.65 & 65.26 & 11.67 & 48.22 & 2.37 & 92.9 & 82.8 \\
-5 & 276.54 & 37.79 & 5.53 & 101.77 & 5.01 & 87.5 & 77.2 \\
-\midrule
-Ideal & 222.43 & 36.09 & 4.45 & 126.53 & 6.22 & 85.5 & 74.8 \\
-+ Depthwise tiling & 191.09 & 36.73 & 3.82 & 147.28 & 7.24 & 82.0 & 68.0 \\
-+ Pointwise tiling & 80.38 & 37.20 & 1.61 & 350.15 & 17.22 & 58.6 & 22.3 \\
-+ Quantization and pooling & 53.84 & 30.10 & 1.08 & 522.75 & 25.71 & 54.5 & 8.2 \\
-Optimized (+ Conv0) & 47.10 & 26.36 & 0.94 & 597.54 & 29.39 & 53.1 & 9.4 \\
-\midrule
-\textbf{Final (+ depthwise MAC)} & \textbf{43.16} & \textbf{22.88} & \textbf{0.86} & \textbf{652.00} & \textbf{32.07} & \textbf{57.2} & \textbf{11.6} \\
+Scalar baseline & 562.87 & --- & $1\times$ \\
+Vectorized baseline & 27.68 & $20.3\times$ & $20.3\times$ \\
++ Dot product and requantization & 11.67 & $2.37\times$ & $48.2\times$ \\
++ Matrix unit and Conv0 tiling & 4.45 & $2.62\times$ & $126.5\times$ \\
++ DMA and kernel optimizations & 0.94 & $4.72\times$ & $597.5\times$ \\
++ Depthwise MAC & \textbf{0.86} & $1.09\times$ & \textbf{652}$\times$ \\
 \bottomrule
 \end{tabular*}
-\end{table*}
+\end{table}
 
 \definecolor{coralorange}{HTML}{BF5700}
 \definecolor{coralslate}{HTML}{333F48}

@@ -6,7 +6,7 @@
 % Spec: #8 issuecomment-7359384968; RTL plan: issuecomment-7365804235; PRs #71 (ISS), #72 (kernel),
 % #73 (RTL), #75 (co-simulation), #74 (tiled path).
 
-\paragraph{What it replaces.} In configuration~S the pointwise
+\paragraph{What it replaces.} In the vectorized baseline, the pointwise
 convolution widens the INT8 inputs to INT16 and accumulates with
 \texttt{vwmacc}. Its inner loop takes 15 instructions per input channel
 for 64 MACs (four pixels by 16 output channels). Each \texttt{vwmacc} micro-op does

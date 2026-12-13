@@ -6,77 +6,49 @@
 % Numbers: re-run of B, 1, 2, 1+2 and 5 without TB_SUPPORT at 124d7a1b (#17; logs/p17/ooc_notb).
 % #6, #8, #9 and #12 had TB_SUPPORT on; the routed area is the same within run-to-run variation.
 
-We measured the cost of the original extensions by placing and
-routing the subsystem separately from the AWS Shell. We then
-checked timing again in the complete F2 design. The first build isolates the resources used by the core. The second
-checks whether the assembled design meets the target clock.
+How much hardware did each speedup cost? We placed and routed
+the NPU subsystem separately from the AWS Shell to compare the
+extensions against the same vector core. The unmodified core
+used 437,329 lookup tables (LUTs) and 392 DSP blocks.
 
-\begin{table*}[t]
-  \caption{Resources and timing at 50~MHz after place and route (VU47P,
-    out of context, Vivado~2023.2.2). B gives totals. The other rows give
-    the change from B, except WNS and WHS, which are absolute. Power is
-    Vivado's vectorless estimate. WNS and WHS denote worst setup and hold slack. No row includes the depthwise MAC.}
-  \label{tab:area}
-  \small
-  % Source: #17, issuecomment-7494318092 (commit 124d7a1b). All (1+2+4+5 hardware =
-  % matrix with DOT4_ON REQUANT_ON) at 2faeb9f2, same HDL; logs/p17/ooc_all.
-  \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
-    \toprule
-    Config & LUT & FF & DSP & BRAM & URAM & WNS (ns) & WHS (ns) & Power (W) \\
-    \midrule
-    B   & 437,329 & 125,233 & 392 & 0 & 138 & +0.329 & +0.010 & 4.197 \\
-    1   & +860    & +24     & 0   & 0 & 0   & +0.132 & +0.010 & +0.009 \\
-    2   & +4,129  & +162    & $-$8 & 0 & 0  & +0.743 & +0.009 & +0.029 \\
-    1+2 & +5,792  & +463    & $-$8 & 0 & 0  & +0.901 & +0.010 & +0.024 \\
-    5   & +195,576 & +31,939 & +448 & 0 & +32 & +1.186 & +0.010 & +0.098 \\
-    Ideal & +201,312 & +32,197 & +440 & 0 & +32 & +1.762 & +0.010 & +0.105 \\
-    \bottomrule
-  \end{tabular*}
-\end{table*}
-
-\paragraph{Resource cost.} In Table~\ref{tab:area}, the dot product
-and requantization together add 5,792 LUTs ($1.3\%$) and 463
-flip-flops. They reuse the existing multipliers. Vivado mapped
-some multipliers differently, accounting for the eight fewer DSPs.
-The matrix unit alone adds 195,576 LUTs ($44.7\%$), 448 DSPs
-and 32 URAMs. Its additional DSPs alone exceed the 392 in B.
-These costs apply to the hardware configurations in the table.
-For example, the software tests of 1 and 2 ran on the combined
-1+2 image, even though we synthesized each extension separately.
-
-\paragraph{Timing on F2.} Table~\ref{tab:shell} shows the
-worst setup and hold slack across the entire routed design.
-All five images had zero failing setup and hold endpoints.
-The image for configuration 5 had the smallest setup margin at
-0.002~ns. The final image had 0.006~ns of setup slack. We used
-the tested 50~MHz clock for every latency calculation.
-
-\begin{table}[t]
+\begin{table}[!ht]
 \centering
-\caption{F2 timing after integration with the AWS Shell (Vivado
-2025.2, 50~MHz NPU clock). Each row is one FPGA image.}
-\label{tab:shell}
-\footnotesize
-% S3 afi/cl_coralnpu-*/logs/afi-*/..._timing_summary.rpt; mapped via DescribeFpgaImages.
-% AGFI suffixes by row: 0778d7e3946cffe9a, 02aa1e4f6e784ab8e, 00e121aa18cda4109,
-% 09a5945e77f6e5f79, 0613694950e5a519c.
-\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrr@{}}
+\caption{LUT growth and change in DSP count relative to the
+original vector core on the VU47P. These builds predate the
+depthwise MAC.}
+\label{tab:cost}
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
 \toprule
-Software runs & RTL commit & Setup (ns) & Hold (ns) \\
+Extension & Extra LUTs & Growth & $\Delta$DSP \\
 \midrule
-B, S & \texttt{c98b282f} & +0.034 & +0.010 \\
-1, 2, 1+2 & \texttt{c98b282f} & +0.023 & +0.010 \\
-5 & \texttt{9dab3297} & +0.002 & +0.010 \\
-Ideal to Optimized & \texttt{ddceacd9} & +0.016 & +0.010 \\
-Final & \texttt{5d326f43} & +0.006 & +0.010 \\
+Dot product & 860 & 0.2\% & 0 \\
+Requantization & 4,129 & 0.9\% & $-8$ \\
+Both vector extensions & 5,792 & \textbf{1.3\%} & $-8$ \\
+Matrix unit alone & 195,576 & \textbf{44.7\%} & $+448$ \\
+Matrix and both extensions & 201,312 & 46.0\% & $+440$ \\
 \bottomrule
 \end{tabular*}
 \end{table}
 
+The dot product and requantization reused the vector multipliers,
+so a $2.37\times$ speedup cost just 1.3\% more LUTs
+(Table~\ref{tab:cost}). Vivado mapped some multipliers differently,
+accounting for the eight fewer DSPs. The matrix unit alone gave
+a $5.01\times$ speedup over the same vectorized baseline, but the
+unit added more DSPs than the entire original core used.
+
+\paragraph{Timing on F2.} All five FPGA images met the 50~MHz
+target after integration with the AWS Shell. The final design
+had $+0.006$~ns of setup slack and $+0.010$~ns of hold slack.
+Appendix~\ref{app:hardware} gives the results for each build.
+
 \paragraph{Power and energy.} The Shell reports core-rail power
-in whole watts. The S, 1+2, 5 and Ideal runs each averaged 4~W,
-too coarse to resolve the small differences in Vivado's estimates.
-The final image has a timing report, but we lack a comparable
-utilization report and power measurement for the depthwise
-extension. We therefore leave its area and energy per inference
-unreported.
+in whole watts. The vectorized baseline, both vector extensions
+together, the matrix unit alone and the combined design with
+Conv0 row tiling each averaged 4~W. That resolution is too coarse
+to distinguish the small differences in Vivado's estimates.
+We lack comparable utilization and power measurements for the
+image with the depthwise MAC, so its resource cost and energy
+per inference remain unknown.

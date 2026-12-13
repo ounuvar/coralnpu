@@ -8,21 +8,8 @@ checksum, \texttt{0x24b584fd}. Ten runs completed the second pass.
 Each matched the TFLite reference on all 5,043,689 bytes across
 28 layers.
 
-For B and the dot-product-only test (1), the FPGA printed the
-cycle count, retired instructions and checksum after the timed
-pass. The host timed out waiting for the core to halt. We use
-the completed first pass for performance and make no claim of
-layer-by-layer agreement for those two runs. Of the two runs used for the $652\times$
-speedup, only Final has a complete layer check. Both S and Final
-passed the full check for the $32.07\times$ comparison.
-
-\paragraph{Reproducing the comparisons.} The
-\href{https://github.com/ounuvar/coralnpu/blob/9bfd8257d37640fe59d3c9d32ba6c7b614053907/MOBILENET_1_0_RESULTS.md}{width experiment}
-records the model hash, toolchain and executable bundles for S, 1+2, 5 and Ideal. The
-\href{https://github.com/ounuvar/coralnpu/blob/8a5e97cf3c5b4dbe99d29b6a071baafee8dcb4f4/MOBILENET_1_0_OPT_RESULTS.md}{optimization results}
-record subsequent builds. Where the summary and run logs differ,
-we use the logs for verification status and sum the individual
-layers before rounding. For example, the 13 depthwise layers in
-Final sum to 12,871,745 cycles. We count the classifier as
-pointwise and subtract all 28 layers from the inference total to
-obtain the time outside convolution.
+The host timed out in the scalar baseline and dot-product-only
+runs after collecting cycles, retired instructions and the
+checksum. Of the two runs behind the $652\times$ comparison,
+only the final design completed the layer check. Both runs
+behind the $32.07\times$ comparison passed it.

@@ -5,8 +5,8 @@
 \paragraph{When the matrix unit pays off.}
 We revisited our quarter-width experiment to see whether the
 choice between vector and matrix execution changed at full width.
-Table~\ref{tab:width} compares the two vector extensions together
-(1+2) with the matrix unit (5) on each model.
+We compared the dot product and fused requantization together
+against the matrix unit alone (Table~\ref{tab:width}).
 
 The smaller model has five outputs and keeps its weights and
 activations on chip. The full-width model has 1,001 outputs and
@@ -14,18 +14,18 @@ keeps both in external memory. Comparing the two engines within
 each row holds these conditions fixed. Comparing across rows
 cannot isolate the effect of channel width alone.
 
-\begin{table}[t]
+\begin{table}[!ht]
 \centering
-\caption{F2 inference cycles in millions for two MobileNet v1
-widths at $224\times224$. Bold marks the faster of 1+2 and 5.}
+\caption{Which approach ran MobileNet v1 faster? Counts cover
+one $224\times224$ inference in millions of F2 cycles.}
 \label{tab:width}
 \small
-\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrl@{}}
 \toprule
-Width & S & 1+2 & 5 & Ideal \\
+Width & Vector extensions & Matrix unit & Faster approach \\
 \midrule
-$0.25\times$ & 59.73 & \textbf{39.92} & 43.91 & 38.34 \\
-$1.0\times$ & 1,384.09 & 583.65 & \textbf{276.54} & 222.43 \\
+$0.25\times$ & \textbf{39.92} & 43.91 & Vector \\
+$1.0\times$ & 583.65 & \textbf{276.54} & Matrix \\
 \bottomrule
 \end{tabular*}
 \end{table}
@@ -37,12 +37,9 @@ each input. They also account for a larger share of the vectorized
 baseline, rising from 44.4\% of cycles on the smaller model to
 89.9\% on the larger one.
 
-\paragraph{What still limits inference.} In the final run, pointwise
-layers took 22.65 million cycles (52.5\%), depthwise layers 12.87
-million (29.8\%), Conv0 5.72 million (13.3\%) and the rest 1.92
-million (4.4\%). External waits fell from 74.8\% of Ideal to
-11.6\% of Final. The broader memory stall counter still covered
-57.2\% of the final run. A useful next experiment would separate
-the cost of packing inputs, feeding the matrix unit and writing
-outputs in the pointwise kernel. The aggregate counters alone
-cannot identify which of these steps to change first.
+\paragraph{What still limits inference.} The final design spent
+52.5\% of inference time in pointwise layers. External waits fell
+to 11.6\% of cycles, yet the broader memory stall counter still
+covered 57.2\%. These counters cannot tell us how much time the
+pointwise kernel spent packing inputs, feeding the matrix unit
+or writing outputs.

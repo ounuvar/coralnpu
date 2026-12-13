@@ -30,8 +30,8 @@ the vector unit because it has only three input channels. The later
 Conv0 kernel makes an exception by combining nine RGB pixels into
 27 inputs (Section~\ref{sec:dma}).
 
-\paragraph{Where the time went.} The matrix unit alone (5) made
-pointwise layers $9.07\times$ faster than S. Full inference improved
+\paragraph{Where the time went.} Compared with the vectorized baseline,
+the matrix unit alone made pointwise layers $9.07\times$ faster. Full inference improved
 by $5.01\times$ because the other operators remained. Adding the
 vector extensions and DMA row tiling for Conv0 brought inference
-to 4.45 seconds (Ideal).
+to 4.45 seconds.
